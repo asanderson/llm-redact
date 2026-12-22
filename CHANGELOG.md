@@ -172,6 +172,26 @@ and tags `vX.Y.Z`.
   as the other side names it (a drive letter or UNC path inside WSL, `/mnt/c/...` on native
   Windows) gets a hint naming `wslpath` and `models pull --as`. The NER bench's `--dump-errors`
   file is private on Windows too.
+- Documentation that was stale for native Windows 11 and for Claude Code. The README (PyPI's long
+  description), CONTRIBUTING, the coding standards and the Open WebUI guide no longer call Windows
+  unsupported or say that serving the proxy natively on Windows is: native Windows 11 and WSL 2
+  are supported, with the Free tier and the agent plugins in scope. The quickstart gives the
+  Windows config path (`%LOCALAPPDATA%\llm-redact\config.toml`) and PowerShell lines beside its
+  bash ones; the troubleshooting guide has rows keyed by the Windows messages (a port that cannot
+  be bound, a vault that cannot be kept private, a file another program holds, doctor's access
+  control list FAILs, `llm-redact reload` failing); the decision record says that registering the
+  logon task from generated XML is not implemented. Claude Code's routing is described as it is:
+  a `settings.json` `env` entry for `ANTHROPIC_BASE_URL` beats the shell's variable and
+  `llm-redact run`, `HTTP_PROXY`/`HTTPS_PROXY` need `NO_PROXY=127.0.0.1,localhost`, and the
+  desktop app's Code tab cannot be redirected this way (docs/providers.md); the plugin guide no
+  longer says the base URL is read once at launch. The README counts eleven plugin commands, not
+  twelve. The Windows wheelhouse and the `[perf]` extra's Windows marker are described as the
+  releases after 1.13.1 have them: 1.13.1 has no wheelhouse, and its `[perf]` fails to build on
+  Windows. `config.example.toml` carries its allowlist entry as a comment, since the default is
+  an empty list. `scripts/dogfood_claude.py` asked the Free core for per-conversation sessions,
+  which it refuses at startup: it now asks only where llm-redact-pro is importable, serves one
+  shared session otherwise, says it skipped the compaction checks, and shows the proxy's own
+  output when it stops early.
 
 ## [1.13.1] - 2026-11-26
 

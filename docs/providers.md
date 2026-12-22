@@ -59,8 +59,10 @@ GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8787 <your-tool>
 OLLAMA_HOST=http://127.0.0.1:8787 <your-tool>
 ```
 
-`llm-redact run -- <tool>` injects the right variable(s) for you. An
-agent with the llm-redact plugin installed can confirm its traffic is
+`llm-redact run -- <tool>` injects the right variable(s) for you (PowerShell
+has no `NAME=value command` form: use that, or set `$env:NAME = '…'` first).
+For Claude Code, [check that it is routed](#claude-code-check-that-it-is-routed).
+An agent with the llm-redact plugin installed can confirm its traffic is
 actually flowing through the proxy with `/llm-redact:status` and
 `/llm-redact:recent` ([plugins.md](plugins.md)).
 
@@ -87,6 +89,37 @@ encoding) is refused 400, a recognized route under an extra prefix
 an upstream redirect that a following client would answer by re-sending
 a redacted request's unredacted original to the `Location` — it answers
 502.
+
+### Claude Code: check that it is routed
+
+A running proxy does not make a session routed through it. `ANTHROPIC_BASE_URL`
+exported in a shell, or set by `llm-redact run -- claude`, is only the process
+environment, and Claude Code has other places that set it. Check that requests
+arrive: `llm-redact status` (or `/llm-redact:status` in the session) counts them.
+
+- **settings.json beats the process environment.** In a CLI session, an `env`
+  entry for `ANTHROPIC_BASE_URL` in your user settings, in a repo's
+  `.claude/settings.json` or `.claude/settings.local.json`, or in a `--settings`
+  file overrides it (highest first: `--settings`, local, project, user, then the
+  process environment). So `llm-redact run -- claude` can print
+  `routing claude via …` while the traffic goes around the proxy. Remove the
+  entry or point it at the proxy. A session that is running reads an edit on
+  its next request, a second or two later; a key you delete is not dropped
+  until you restart it.
+- **The desktop app's Code tab cannot be redirected this way.** It starts the
+  engine with `ANTHROPIC_BASE_URL=https://api.anthropic.com` in its environment
+  (`CLAUDE_CODE_ENTRYPOINT=claude-desktop`), and the engine then ignores every
+  settings.json, project, local and `--settings` value of that variable.
+  Anthropic's way to point the desktop app at a gateway is its third-party
+  inference mode ([Deploy Claude Desktop on 3P with an LLM gateway](https://claude.com/docs/third-party/claude-desktop/gateway)),
+  which replaces claude.ai sign-in, uses a separate profile and turns off
+  Remote Control. A terminal the desktop app opens inherits both variables, so
+  a `claude` started there is desktop-shaped too and ignores a settings.json
+  value: start the CLI from a fresh terminal.
+- **`HTTP_PROXY` and `HTTPS_PROXY`.** Without `NO_PROXY=127.0.0.1,localhost`,
+  Claude Code sends even its plain-http call to a loopback base URL, with its
+  credential and the unredacted body, to that proxy instead of llm-redact. Set
+  `NO_PROXY`; it can go in the same settings.json `env` block.
 
 ## Azure OpenAI
 

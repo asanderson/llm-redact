@@ -15,8 +15,12 @@ uv run llm-redact serve # run the proxy locally
 uv run python scripts/fake_upstream.py --port 9999   # a fake provider for manual e2e
 ```
 
-Python 3.11+ on Linux or macOS. Windows is unsupported (deliberately —
-SIGHUP reload alone would sink it).
+Python 3.11+ on Linux, macOS or Windows 11 (native x64, or WSL 2). CI runs
+the suite on all three (`test`, `test-macos` and `test-windows`, with
+`wheel-windows` and `plugins-windows` for the installed wheel and the agent
+plugins); Windows 11 on ARM64 is best effort. The supported Windows scope is
+the Free tier plus the agent plugins. Windows has no SIGHUP, so
+`llm-redact reload` is its reload.
 
 ## The gates
 

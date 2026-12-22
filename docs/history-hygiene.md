@@ -35,7 +35,7 @@ ever committed, home-directory paths, and real PEM header variants.
   (`sk-abcdefghijklmnopqrstuvwx`), and truncated PEM bodies far too short
   to be real keys.
 - **Emails**: every address in diff content is a documentation domain, the
-  `noreply@github.com` allowlist default, or the two published RFC 5737
+  `noreply@github.com` allowlist example, or the two published RFC 5737
   author contacts vendored in `bench/fp_corpus/rfc_excerpt.txt` (see its
   provenance table). Commit author/committer emails are the git identities
   that are public on any repo.

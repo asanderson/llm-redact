@@ -40,7 +40,19 @@ serves its OpenAI-compatible API without `/v1` is a
 
 ## "is not an API path llm-redact can attribute to a provider" (HTTP 404)
 
-The request matched no route and nothing names its provider: no path
+If the message says the request **carries an Anthropic credential**, the client
+sent an `sk-ant-…` API key or OAuth token (in `x-api-key` or an
+`Authorization: Bearer` header) on a request for another provider's API, and
+the proxy never forwards that credential to another provider, so nothing was
+sent. `/api/…` is Ollama's path family and also Anthropic's own first-party API
+(`/api/hello`, `/api/oauth/…`): such a call from an Anthropic client gets this
+404 instead of reaching Ollama. Check the client's environment for a stray key
+(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) beside another provider's
+settings, and use `/custom/NAME/…` for an Anthropic-compatible gateway you
+configured; Anthropic's own `/v1/messages`, `/v1/models` and `/v1/files` calls
+go to Anthropic.
+
+Otherwise the request matched no route and nothing names its provider: no path
 family (`/v1beta/…` is Gemini's, `/api/…` Ollama's, …) and no header only
 one provider's clients send (`anthropic-version`, a Google API key, an
 `openai-*` header, …) — or headers of two providers at once. The proxy

@@ -12,6 +12,32 @@ and tags `vX.Y.Z`.
 ## [Unreleased]
 
 ### Security
+- **A request carrying an Anthropic API key or OAuth token could be forwarded to another
+  provider's upstream.** A request no route recognizes goes to the provider it is attributed to,
+  and Anthropic's own first-party API lives under `/api/…` (`/api/oauth/…`, `/api/claude_cli/…`,
+  `/api/hello`), the path family attribution gives to Ollama: such a call, sent with Claude Code's
+  `Authorization: Bearer sk-ant-…` token and its `anthropic-beta` header, was forwarded to the
+  Ollama upstream (`http://127.0.0.1:11434` by default), token included. `GET /v1/models`,
+  `/v1/files…` and `/v1/batches…` with that credential and no `anthropic-version` header (a
+  hand-written client or a probe may send only the token) went to the OpenAI upstream,
+  `api.openai.com` by default, because OpenAI's adapter recognized them.
+  An Anthropic credential (a value starting `sk-ant-` in `x-api-key` or as the Bearer token, read
+  in every entry of a repeated or comma-folded header) is now never attributed to another provider.
+  On those three shared paths it makes the request Anthropic's: the Anthropic adapter recognizes
+  `/v1/models` and `/v1/files…`, keeping upload scanning and download restoration. A request that
+  carries it and names another provider — by its path family (`/api/…`, `/v1beta/…`,
+  `/v1/projects/…`, `/openai/…`, `/model/…`, `/v2/…`), by that provider's markers (a Google key, an
+  `openai-*` header, …) or as an OpenAI path or key — is a recorded local 404 (`unattributed`)
+  naming the kind of conflict and no value. Claude Code's `/api/hello` probe and its other `/api/…`
+  calls now get that 404 (before: the Ollama upstream, or a 502 with Ollama disabled).
+  Unchanged: a `/custom/NAME/…` upstream, addressed by name, takes any key; `anthropic-version`
+  and `anthropic-beta` alone are no credential (Anthropic's SDKs for Vertex and Bedrock send them
+  to Google's and AWS's paths); express-mode Vertex keeps its Google key; a request without an
+  Anthropic credential is attributed exactly as before. Not covered: a route an adapter recognizes
+  (`POST /api/chat`, `/v1/chat/completions`, …) and a realtime WebSocket upgrade still go to their
+  provider's upstream with a stray `sk-ant-` header (docs/threat-model.md); setting `enabled =
+  false` for the providers you do not use closes that. Affected: 1.9.0 through 1.13.1, with other
+  providers enabled (the default), for a client that sends an Anthropic key or OAuth token.
 - **On Windows, `llm-redact run -- <tool>` still looked for the tool in folders that move with the
   working directory.** 1.13.1 stopped searching the current directory and skips relative PATH
   entries, but an entry naming the current drive's root (`\tools`) or a drive's current folder

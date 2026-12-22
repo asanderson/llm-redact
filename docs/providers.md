@@ -88,6 +88,20 @@ an upstream redirect that a following client would answer by re-sending
 a redacted request's unredacted original to the `Location` — it answers
 502.
 
+An Anthropic API key or OAuth token (a value starting `sk-ant-` in `x-api-key`
+or as the `Authorization: Bearer` token) is never attributed to another
+provider's upstream. `/api/…` is Ollama's path family and also Anthropic's own
+first-party API (`/api/oauth/…`, `/api/claude_cli/…`, `/api/hello`), and
+`/v1/models`, `/v1/files…` and `/v1/batches…` are paths OpenAI and Anthropic
+share. With the credential those three are Anthropic's; a request that carries
+it and names another provider (by its path family, by markers such as a Google
+key or an `openai-*` header, or as an OpenAI path or key) is a recorded local
+404 that names the kind of conflict and nothing else, and nothing is forwarded.
+`/custom/NAME/…` is addressed by name and takes any key. A route an adapter
+recognizes (`/api/chat`, `/v1/chat/completions`, …) and a realtime WebSocket
+upgrade go to their provider's upstream as configured, so set `enabled =
+false` for the providers you do not use ([threat-model.md](threat-model.md)).
+
 ## Azure OpenAI
 
 Set `[providers.azure] upstream_base_url` to your resource URL and point

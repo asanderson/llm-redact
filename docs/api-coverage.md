@@ -89,21 +89,24 @@ is never lent to one (above).
 | `GET /v1/messages/batches/{id}/results` | chat | JSONL restored line by line |
 | `POST /v1/messages/batches/{id}/cancel` | redact-only | no content either way |
 | `DELETE /v1/messages/batches/{id}` | redact-only | no content either way |
-| `GET /v1/models` | redact-only | with `anthropic-version` (every Anthropic SDK request carries it): the model listing, metadata only |
-| `GET /v1/models/{id}` | redact-only | with `anthropic-version` |
+| `GET /v1/models` | redact-only | with `anthropic-version` (every Anthropic SDK request carries it) or an `sk-ant-` credential: the model listing, metadata only |
+| `GET /v1/models/{id}` | redact-only | with `anthropic-version` or an `sk-ant-` credential |
 | `POST /v1/complete` | chat | legacy Text Completions: prompt redacted, completion restored (streaming included); no system note (the body has no system field) |
-| `POST /v1/files` (with `anthropic-version`) | chat | beta Files API upload (multipart/form-data): read by content exactly as the OpenAI Files upload (the same code): a JSONL file's lines redacted as JSON, any other text file as one text re-encoded as it came, every part's file name redacted; a BINARY document (a PDF — even an all-ASCII one —, an image) is forwarded unscanned with the client's own key (`binary_uploads = "forward"`, counted) and refuses the upload (400) under `"refuse"` or a credential the proxy holds (unless an upload inspector cleared it: the paragraph above), as does anything it cannot read; the file object answering it echoes the filename, restored, and is reported to a session router as its creator's |
-| `GET /v1/files` (with `anthropic-version`) | chat | the file list (`{"data": [...]}`): each echoed filename restored in the request's own session, or — with a session router attributing listed items — each file in its creator's |
-| `GET /v1/files/{id}` (with `anthropic-version`) | chat | the file's metadata: its filename restored |
-| `GET /v1/files/{id}/content` (with `anthropic-version`) | chat | the file back (downloadable for files a tool created), restored like an OpenAI file download: a JSONL file line by line as JSON, one JSON document JSON-escaped, any other text file as one text, a binary file never read |
-| `DELETE /v1/files/{id}` (with `anthropic-version`) | redact-only | the id only |
+| `POST /v1/files` (with `anthropic-version` or an `sk-ant-` credential) | chat | beta Files API upload (multipart/form-data): read by content exactly as the OpenAI Files upload (the same code): a JSONL file's lines redacted as JSON, any other text file as one text re-encoded as it came, every part's file name redacted; a BINARY document (a PDF — even an all-ASCII one —, an image) is forwarded unscanned with the client's own key (`binary_uploads = "forward"`, counted) and refuses the upload (400) under `"refuse"` or a credential the proxy holds (unless an upload inspector cleared it: the paragraph above), as does anything it cannot read; the file object answering it echoes the filename, restored, and is reported to a session router as its creator's |
+| `GET /v1/files` (with `anthropic-version` or an `sk-ant-` credential) | chat | the file list (`{"data": [...]}`): each echoed filename restored in the request's own session, or — with a session router attributing listed items — each file in its creator's |
+| `GET /v1/files/{id}` (with `anthropic-version` or an `sk-ant-` credential) | chat | the file's metadata: its filename restored |
+| `GET /v1/files/{id}/content` (with `anthropic-version` or an `sk-ant-` credential) | chat | the file back (downloadable for files a tool created), restored like an OpenAI file download: a JSONL file line by line as JSON, one JSON document JSON-escaped, any other text file as one text, a binary file never read |
+| `DELETE /v1/files/{id}` (with `anthropic-version` or an `sk-ant-` credential) | redact-only | the id only |
 | `GET /v1/organizations/...` (Admin API) | pass-through | org metadata |
 | WebSocket realtime | websocket | not offered by Anthropic today |
 
 `GET /v1/models` is shared: the Anthropic row above when the request
-carries `anthropic-version` (and no other provider's marker), the OpenAI
-row below otherwise — a request carrying a Google API key or the Cohere
-SDK's header goes to that provider instead. With the llm-redact-pro
+carries `anthropic-version` or an Anthropic credential (an `sk-ant-` key or
+OAuth token, which a hand-written client may send alone) and no other
+provider's marker, the OpenAI row below otherwise — a request carrying a
+Google API key or the Cohere SDK's header goes to that provider instead (an
+Anthropic credential beside such a marker is the markers of two providers: a
+recorded 404). With the llm-redact-pro
 routing layer and `[routing] expose_models = true`, `GET /v1/models` is
 answered **locally** instead (never forwarded) — Anthropic shape when
 the request carries `anthropic-version`, OpenAI shape otherwise — so
@@ -120,11 +123,13 @@ so they take the protocol's `default_upstream` unless a path-matched
 rule names another; their classification is unchanged.
 
 Anthropic's beta Files API shares its paths (`/v1/files...`) with
-OpenAI's. Routing is header-aware here: a request carrying the
-`anthropic-version` header (and no other provider's marker) takes the
-Anthropic rows above and reaches the ANTHROPIC upstream; everything else
-takes the OpenAI files handling below (a request carrying the markers of
-both providers is neither's: a recorded 404). Any other request with
+OpenAI's, and OpenAI's batches (`/v1/batches…`) are shared the same way.
+Routing is header-aware here: a request carrying the `anthropic-version`
+header or an Anthropic credential (and no other provider's marker) takes
+the Anthropic rows above and reaches the ANTHROPIC upstream (the batches
+pass through to it); everything else takes the OpenAI files handling below
+(a request carrying the markers of both providers is neither's: a recorded
+404). Any other request with
 `anthropic-version` that no route matches is Anthropic's too (a newer
 Anthropic API such as `/v1/skills`) — see [requests no route
 matches](#requests-no-route-matches).
@@ -570,6 +575,21 @@ api.anthropic.com):
    Anthropic token (`sk-ant-…`), or a path under one of OpenAI's own API
    prefixes (`/v1/chat`, `/v1/files`, `/v1/fine_tuning`, `/v1/assistants`,
    `/v1/organization`, …).
+
+An **Anthropic credential** (`sk-ant-…` in `x-api-key` or as the Bearer token,
+read in every entry of a repeated or comma-folded header) is checked on top of
+the three rules: it is never attributed to another provider. On `/v1/models`,
+`/v1/files…` and `/v1/batches…` — the paths OpenAI shares — it is Anthropic's
+marker, as `anthropic-version` is (markers of two providers still attribute
+nothing). A request that carries it and whose path family, markers or OpenAI
+key or prefix name another provider is a recorded 404 whose message names the
+kind of conflict and no value: `/api/oauth/profile` and `/api/hello` (Anthropic's
+first-party API, which is also Ollama's `/api` family) included. A
+`/custom/NAME/…` upstream takes any key, `anthropic-version` and
+`anthropic-beta` alone are no credential, and an Anthropic key on a path nobody
+claims is as unattributable as before. A route an adapter recognizes is not
+attributed at all: its provider is the adapter's
+([threat-model.md](threat-model.md)).
 
 Anything else is answered locally with a **recorded 404** that names the
 path (never the query) and why, and nothing is forwarded. So are paths

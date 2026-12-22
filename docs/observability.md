@@ -129,7 +129,7 @@ status, a frame refused on an open relay closes it.
 | `request_origin` | 403 | A web page's request (Origin / Sec-Fetch-*), or a request lending a credential the proxy holds addressed to a host name it does not answer to. |
 | `access_gate` | 403 | The access gate (llm-redact-pro) refused the client — or revoked a realtime connection before it was relayed. |
 | `misaddressed` | 400/404 | Another spelling of a recognized route, the route without its `/v1`, or under an extra prefix. |
-| `unattributed` | 404 | No provider can be attributed to the request (realtime: no realtime route for the path). |
+| `unattributed` | 404 | No provider can be attributed to the request: no path family or marker names one, markers of two providers, or an Anthropic credential on a request for another provider (realtime: no realtime route for the path). |
 | `no_upstream` | 502 | No upstream configured: an unknown `/custom/NAME/`, or a provider without a default upstream (Azure, Vertex, Bedrock) not yet set. |
 | `disabled_provider` | 502 | `[providers.NAME] enabled = false`. |
 | `method_override` | 400 | A matched route carrying an HTTP method override — or any route, pass-through included, when the access gate authorizes requests. |

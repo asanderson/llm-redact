@@ -96,12 +96,15 @@ A running proxy does not make a session routed through it. `ANTHROPIC_BASE_URL`
 exported in a shell, or set by `llm-redact run -- claude`, is only the process
 environment, and Claude Code has other places that set it. Check that requests
 arrive: `llm-redact status` (or `/llm-redact:status` in the session) counts them.
+What follows was observed in December 2026 with Claude Code 2.1.353 started from the
+Claude desktop app on Windows 11; check it again after an upgrade.
 
 - **settings.json beats the process environment.** In a CLI session, an `env`
   entry for `ANTHROPIC_BASE_URL` in your user settings, in a repo's
   `.claude/settings.json` or `.claude/settings.local.json`, or in a `--settings`
-  file overrides it (highest first: `--settings`, local, project, user, then the
-  process environment). So `llm-redact run -- claude` can print
+  file overrides it (managed settings, where your organization deploys them, come
+  first; then `--settings`, local, project and user settings, each of which beats
+  the process environment). So `llm-redact run -- claude` can print
   `routing claude via …` while the traffic goes around the proxy. Remove the
   entry or point it at the proxy. A session that is running reads an edit on
   its next request, a second or two later; a key you delete is not dropped
@@ -112,8 +115,8 @@ arrive: `llm-redact status` (or `/llm-redact:status` in the session) counts them
   settings.json, project, local and `--settings` value of that variable.
   Anthropic's way to point the desktop app at a gateway is its third-party
   inference mode ([Deploy Claude Desktop on 3P with an LLM gateway](https://claude.com/docs/third-party/claude-desktop/gateway)),
-  which replaces claude.ai sign-in, uses a separate profile and turns off
-  Remote Control. A terminal the desktop app opens inherits both variables, so
+  which is a different way to deploy the app: read what it changes before you
+  switch. A terminal the desktop app opens inherits both variables, so
   a `claude` started there is desktop-shaped too and ignores a settings.json
   value: start the CLI from a fresh terminal.
 - **`HTTP_PROXY` and `HTTPS_PROXY`.** Without `NO_PROXY=127.0.0.1,localhost`,

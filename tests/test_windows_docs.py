@@ -239,14 +239,16 @@ def test_the_caveats_say_what_the_verification_found() -> None:
         _section(_text(DOCS / "providers.md"), "### Claude Code: check that it is routed")
     )
     for fact in (
-        "(highest first: `--settings`, local, project, user, then the process environment)",
+        "managed settings, where your organization deploys them, come first; then `--settings`,"
+        " local, project and user settings, each of which beats the process environment",
+        "was observed in December 2026 with Claude Code 2.1.353",
         "can print `routing claude via …` while the traffic goes around the proxy",
         "a key you delete is not dropped until you restart it",
         "`ANTHROPIC_BASE_URL=https://api.anthropic.com`",
         "(`CLAUDE_CODE_ENTRYPOINT=claude-desktop`)",
         "ignores every settings.json, project, local and `--settings` value of that variable",
         "https://claude.com/docs/third-party/claude-desktop/gateway",
-        "replaces claude.ai sign-in, uses a separate profile and turns off Remote Control",
+        "which is a different way to deploy the app: read what it changes before you switch",
         "start the CLI from a fresh terminal",
         "`NO_PROXY=127.0.0.1,localhost`",
     ):

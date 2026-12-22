@@ -430,10 +430,16 @@ Register-ScheduledTask -TaskName 'llm-redact' -Description 'llm-redact local pri
 - **Stopping.** `Stop-ScheduledTask -TaskName 'llm-redact'` is a hard stop: the
   vault stays safe (a SQLite vault commits with `synchronous=FULL`), but an
   answer still streaming is cut.
-- **Options.** Add `--config PATH` or `--port N` to the `-Argument` string.
-  `-Force` replaces a task already named `llm-redact`.
+- **Options.** Add `--config PATH` or `--port N` to the `-Argument` string, with
+  double quotes around a path that has spaces: `-Argument '-P -m llm_redact serve
+  --config "C:\path with spaces\config.toml"'`. `-Force` replaces a task already
+  named `llm-redact`.
 - **Access is denied.** If `Register-ScheduledTask` says so, run it again from
   an elevated PowerShell.
+- **What has been exercised.** The recipe's cmdlets parse and build their objects in
+  PowerShell 7 and in Windows PowerShell 5.1, and the command the task runs starts and
+  answers when started by hand. Registering the task, Task Scheduler's restart after a
+  failed start and `Stop-ScheduledTask` were not tried; report what you see.
 
 Afterwards, `Start-ScheduledTask -TaskName 'llm-redact'` starts it without
 logging off, `Get-ScheduledTaskInfo -TaskName 'llm-redact'` shows its last run

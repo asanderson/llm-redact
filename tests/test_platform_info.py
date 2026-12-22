@@ -109,8 +109,11 @@ def test_wsl_is_detected_from_its_variables_or_the_kernel(
     release: str | None,
     wsl: bool,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
+    # None should exercise the missing-file fallback even on a WSL host.
+    monkeypatch.setattr(platform_info, "OSRELEASE", tmp_path / "missing-osrelease")
     assert platform_info.is_wsl(environ, release) is wsl
 
 

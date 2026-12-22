@@ -94,8 +94,9 @@ def _check_platform(report: _Report) -> None:
     """Windows- and WSL-specific posture (silent elsewhere — no noise on the
     platforms where nothing differs). The supported Windows scope is the
     Free tier plus the agent plugins; SIGHUP does not exist there, so the
-    reload path is a restart (or, with llm-redact-pro, the dashboard config
-    editor's hot-apply). In WSL: the distribution and its networking mode."""
+    reload path is ``llm-redact reload`` (winreload.py: a named event the
+    proxy waits on), or a restart. In WSL: the distribution and its
+    networking mode."""
     from llm_redact import platform_info
 
     if platform_info.is_wsl():
@@ -113,10 +114,11 @@ def _check_platform(report: _Report) -> None:
     report.line(
         "PASS",
         "platform",
-        "Windows: supported scope is the Free tier + agent plugins; reload via"
-        " a restart or the llm-redact-pro config editor (SIGHUP is unavailable), and run the"
-        " proxy as a foreground/logon task (`llm-redact service install`"
-        " prints a Task Scheduler command)",
+        "Windows: supported scope is the Free tier + agent plugins; SIGHUP is unavailable, so"
+        " reload a running proxy with `llm-redact reload` (host, port, vault and the other"
+        " restart-only settings still need a restart), and run the proxy in a terminal or as a"
+        " logon task (`llm-redact service install` prints the PowerShell for one and registers"
+        " nothing)",
     )
 
 

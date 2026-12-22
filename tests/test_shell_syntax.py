@@ -90,6 +90,43 @@ def test_init_prints_powershell_lines_on_windows(
     assert "$env:OPENAI_BASE_URL = 'http://127.0.0.1:9100/v1'" in out
     assert "[Environment]::SetEnvironmentVariable('OPENAI_BASE_URL'," in out
     assert "export " not in out
+    # The next steps read as sentences, and `service install` is named for
+    # what it does here: it prints the PowerShell for a logon task.
+    assert (
+        "  # or: keep the variables for new terminals and programs with the [Environment]"
+        " line(s) above and use serve:\n"
+    ) in out
+    assert "line(s) above keep them" not in out
+    assert (
+        "  llm-redact service install       # at logon: prints the PowerShell for a task\n" in out
+    )
+    assert "launchd" not in out and "systemd" not in out
+
+
+def test_init_next_steps_on_posix_are_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from llm_redact.init_cli import run_init
+
+    monkeypatch.delenv("LLM_REDACT_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
+    args = argparse.Namespace(
+        yes=True,
+        tools="claude",
+        vault="memory",
+        encryption=None,
+        port=9100,
+        force=True,
+        encrypted_content_passthrough=False,
+        accept_encrypted_content_risk=False,
+    )
+    assert run_init(args) == 0
+    out = capsys.readouterr().out
+    assert "  export ANTHROPIC_BASE_URL=http://127.0.0.1:9100    # Claude Code" in out
+    assert "  # or: add the export line(s) above to your shell profile and use serve:\n" in out
+    assert "  llm-redact service install       # run at login (launchd/systemd)\n" in out
+    assert "$env:" not in out and "[Environment]" not in out
 
 
 def test_plugin_install_prints_powershell_lines_on_windows(

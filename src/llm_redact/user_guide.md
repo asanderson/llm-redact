@@ -22,7 +22,8 @@ text-chat recipe has its own section below.
   running proxy, or starts an ephemeral one for the command's lifetime).
 - `llm-redact serve` — run the proxy in the foreground.
 - `llm-redact service install` — run it at login (launchd/systemd; on
-  Windows this prints a Task Scheduler command to run yourself).
+  Windows it registers nothing and prints the PowerShell for a Task
+  Scheduler logon task, for you to run).
 - `llm-redact doctor` — read-only diagnostics: config, extras,
   permissions, ports, and every coverage opt-out.
 - `llm-redact status` — the running proxy's counters and coverage
@@ -117,18 +118,20 @@ with guardrails:
   restart. Comments in the file are not preserved.
 - Sections that cannot hot-apply (host/port, vault, audit, TLS, log,
   OTel, users, email) are shown read-only; change those in the file and
-  restart (or send SIGHUP on macOS/Linux — on Windows, where SIGHUP
-  does not exist, the editor and restarts are the reload paths).
+  restart (a reload keeps their running values). A file edit to the
+  other sections applies on a reload: SIGHUP on macOS/Linux, or
+  `llm-redact reload` on Windows, where SIGHUP does not exist.
 - The routing sections (`[upstreams]`, `[routing]`, `[prices]`) are
   file-only: the editor preserves them untouched and refuses an edit
   that names them. Edit the file, run `llm-redact serve --check`, and
-  send SIGHUP — they hot-apply without a restart.
+  reload (SIGHUP, or `llm-redact reload` on Windows) — they hot-apply
+  without a restart.
 
 The free-core equivalents: `llm-redact config show` prints the
 effective config; `llm-redact serve --check` runs the full startup build
-without binding a socket — the deploy gate; edit the file and send
-SIGHUP to apply; and the **config-edit** plugin command walks that same
-flow with guardrails.
+without binding a socket — the deploy gate; edit the file and reload
+to apply (SIGHUP, or `llm-redact reload` on Windows); and the
+**config-edit** plugin command walks that same flow with guardrails.
 
 ## Agent plugin commands
 
@@ -144,8 +147,7 @@ Claude Code and Cursor `/llm-redact-<name>`, Codex
 - **sessions** — vault sessions and what pruning would remove.
 - **config-show** — the effective configuration as TOML.
 - **config-edit** — guided config-file editing with guardrails
-  (validate with `serve --check` before a SIGHUP reload; only on your
-  ask).
+  (validate with `serve --check` before a reload; only on your ask).
 - **preview** — run text through the live detectors locally.
 - **doctor** — the diagnostics report, interpreted.
 - **audit** — audit log status, tamper-chain verification, and whether

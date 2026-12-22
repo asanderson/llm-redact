@@ -38,10 +38,11 @@ def env_lines(name: str, value: str) -> list[str]:
 
 
 def keep_hint() -> str:
-    """How the printed lines outlive the shell they are pasted into."""
+    """How the printed lines outlive the shell they are pasted into, as a
+    phrase that ``init`` follows with "and use serve:"."""
     if sys.platform != "win32":
         return "add the export line(s) above to your shell profile"
-    return "the [Environment] line(s) above keep them for new terminals and programs"
+    return "keep the variables for new terminals and programs with the [Environment] line(s) above"
 
 
 def set_word() -> str:

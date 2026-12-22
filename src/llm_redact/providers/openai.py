@@ -1238,18 +1238,18 @@ class OpenAIAdapter(ProviderAdapter):
         query: str = "",
     ) -> RouteKind:
         # /v1/files and /v1/batches are shared with Anthropic's beta Files
-        # API; an anthropic-version header marks that traffic, which is
-        # not ours (it passes through to the anthropic upstream).
-        if (
-            headers is not None
-            and "anthropic-version" in headers
-            and path.startswith(("/v1/files", "/v1/batches"))
-        ):
+        # API; an Anthropic marker (the anthropic-version header, or an
+        # Anthropic credential: an sk-ant- key or OAuth token) marks that
+        # traffic, which is not ours (it passes through to the anthropic
+        # upstream).
+        shared = path.startswith(("/v1/files", "/v1/batches"))
+        if shared and "anthropic" in provider_markers(headers, query, path):
             return RouteKind.NONE
         # The model listing is every provider's: a request carrying another
-        # provider's marker (anthropic-version, a Google key, the Cohere
-        # SDK's header) is that provider's, never the OpenAI upstream's.
-        if _MODELS_RE.fullmatch(path) and provider_markers(headers, query) - {"openai"}:
+        # provider's marker (anthropic-version or an Anthropic credential, a
+        # Google key, the Cohere SDK's header) is that provider's, never the
+        # OpenAI upstream's.
+        if _MODELS_RE.fullmatch(path) and provider_markers(headers, query, path) - {"openai"}:
             return RouteKind.NONE
         return self.matches(method, path)
 

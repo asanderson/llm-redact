@@ -36,8 +36,9 @@ and tags `vX.Y.Z`.
   Anthropic credential is attributed exactly as before. Not covered: a route an adapter recognizes
   (`POST /api/chat`, `/v1/chat/completions`, …) and a realtime WebSocket upgrade still go to their
   provider's upstream with a stray `sk-ant-` header (docs/threat-model.md); setting `enabled =
-  false` for the providers you do not use closes that. Affected: 1.9.0 through 1.13.1, with other
-  providers enabled (the default), for a client that sends an Anthropic key or OAuth token.
+  false` for the providers you do not use closes that. Affected: every release since 1.0.0, with
+  other providers enabled (the default), for a client that sends an Anthropic key or OAuth token;
+  before 1.9.0 `GET /v1/models…` also went to the OpenAI upstream with `anthropic-version` set.
 - **On Windows, `llm-redact run -- <tool>` still looked for the tool in folders that move with the
   working directory.** 1.13.1 stopped searching the current directory and skips relative PATH
   entries, but an entry naming the current drive's root (`\tools`) or a drive's current folder

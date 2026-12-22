@@ -1040,8 +1040,8 @@ def test_attribute_refuses_an_anthropic_credential_beside_another_providers_mark
 def test_the_refusal_names_the_kind_of_conflict_and_no_value() -> None:
     on_path = unattributed_reason(BEARER, "", "/api/oauth/profile")
     assert on_path == (
-        "it carries an Anthropic credential on a request for the ollama API, and that credential"
-        " is never forwarded to another provider"
+        "it carries an Anthropic credential on a request for the ollama API, and an Anthropic"
+        " credential is not attributed to another provider"
     )
     assert "for the gemini API" in unattributed_reason(KEY, "", "/v1beta/models/m:x")
     assert "for the vertex API" in unattributed_reason(KEY, "", "/v1/projects/p/x")

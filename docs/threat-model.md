@@ -259,15 +259,16 @@ own answer decides whether the page may read a response).
   extra prefix are recorded local 404s ([api-coverage.md](api-coverage.md#requests-no-route-matches)).
 - An Anthropic credential — an `sk-ant-…` API key or OAuth token in `x-api-key` or as the
   `Authorization: Bearer` token — is never attributed to another provider's upstream. Claude Code
-  calls Anthropic's first-party API under `/api/…` (`/api/oauth/…`, `/api/claude_cli/…`,
-  `/api/hello`) with an OAuth bearer and no `anthropic-version`, and `/api` is also Ollama's path
-  family: those calls once went to the Ollama upstream with the token, and `GET /v1/models` with
+  2.1.353, signed in with an OAuth login and pointed at the proxy, was seen calling Anthropic's
+  first-party API under `/api/…` (`/api/oauth/…`, `/api/claude_cli/…`, `/api/claude_code/…`,
+  `/api/event_logging/…`, `/api/hello`) with an OAuth bearer and no `anthropic-version`, and
+  `/api` is also Ollama's path family: those calls once went to the Ollama upstream with the token, and `GET /v1/models` with
   the token alone went to the OpenAI upstream. The paths OpenAI shares with Anthropic
   (`/v1/models`, `/v1/files…`, `/v1/batches…`) are now Anthropic's by the credential, and a request
   that carries one and names another provider — by its path family, its markers, or as an OpenAI
   path or key — is a recorded local 404 (`unattributed`) that names the kind of conflict and no
   value. A `/custom/NAME/…` upstream, addressed by name, takes any key. Residual: only attribution
-  is checked, and attribution guesses a destination. A route an adapter recognizes goes to its
+  is checked, and attribution infers the destination of a request no route recognizes. A route an adapter recognizes goes to its
   adapter's provider as configured, so a stray `sk-ant-` header on `POST /api/chat` or
   `POST /v1/chat/completions` still reaches that provider's upstream, as does one on a realtime
   WebSocket upgrade; a credential in another header, a query parameter or a subprotocol, or a

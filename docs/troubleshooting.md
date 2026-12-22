@@ -43,8 +43,9 @@ serves its OpenAI-compatible API without `/v1` is a
 If the message says the request **carries an Anthropic credential**, the client
 sent an `sk-ant-…` API key or OAuth token (in `x-api-key` or an
 `Authorization: Bearer` header) on a request for another provider's API, and
-the proxy never forwards that credential to another provider, so nothing was
-sent. `/api/…` is Ollama's path family and also Anthropic's own first-party API
+an Anthropic credential is not attributed to another provider, so nothing was
+sent. (A route an adapter recognizes, such as `POST /api/chat`, is not attribution;
+[threat-model.md](threat-model.md) says what that leaves open.) `/api/…` is Ollama's path family and also Anthropic's own first-party API
 (`/api/hello`, `/api/oauth/…`): such a call from an Anthropic client gets this
 404 instead of reaching Ollama. Check the client's environment for a stray key
 (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) beside another provider's

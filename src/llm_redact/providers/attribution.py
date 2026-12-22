@@ -238,8 +238,8 @@ def unattributed_reason(
     provider = _addressed_to(path, headers, query)
     if _credential_conflict(provider, headers):
         return (
-            f"it carries an Anthropic credential on a request for the {provider} API, and that"
-            " credential is never forwarded to another provider"
+            f"it carries an Anthropic credential on a request for the {provider} API, and an"
+            " Anthropic credential is not attributed to another provider"
         )
     markers = provider_markers(headers, query, path)
     if len(markers) > 1:

@@ -28,8 +28,10 @@ and tags `vX.Y.Z`.
   carries it and names another provider — by its path family (`/api/…`, `/v1beta/…`,
   `/v1/projects/…`, `/openai/…`, `/model/…`, `/v2/…`), by that provider's markers (a Google key, an
   `openai-*` header, …) or as an OpenAI path or key — is a recorded local 404 (`unattributed`)
-  naming the kind of conflict and no value. Claude Code's `/api/hello` probe and its other `/api/…`
-  calls now get that 404 (before: the Ollama upstream, or a 502 with Ollama disabled).
+  naming the kind of conflict and no value. Claude Code 2.1.353, signed in with an OAuth login, was seen
+  sending `/api/hello`, `/api/oauth/…`, `/api/claude_cli/…`, `/api/claude_code/…` and
+  `/api/event_logging/…` with the token: those calls now get that 404 (before: the Ollama upstream,
+  or a 502 with Ollama disabled).
   Unchanged: a `/custom/NAME/…` upstream, addressed by name, takes any key; `anthropic-version`
   and `anthropic-beta` alone are no credential (Anthropic's SDKs for Vertex and Bedrock send them
   to Google's and AWS's paths); express-mode Vertex keeps its Google key; a request without an

@@ -8,7 +8,7 @@ llm-redact serve --check   # serve's full startup, minus the socket
 ```
 
 If doctor is green and `serve --check` exits 0, serve will start and a
-`kill -HUP` reload will apply.
+reload (`kill -HUP`; `llm-redact reload` on Windows) will apply.
 
 For optional Open WebUI login, missing models, ephemeral admin settings,
 container addressing, and browser/streaming checks, start with the
@@ -203,6 +203,117 @@ with `PYTHONUTF8=1` set (PowerShell: `$env:PYTHONUTF8 = "1"`; cmd.exe:
 `set PYTHONUTF8=1`), or `PYTHONIOENCODING=utf-8`. Every other command shows
 such a character as a backslash escape (`\u2192`) instead of failing.
 
+## "cannot listen on HOST:PORT (…)" / "error while attempting to bind on address (…)" (Windows)
+
+`serve` could not bind its port and stopped, before it served anything. Another
+program holds the port. With a wildcard `host` (`0.0.0.0`, `::`), which `serve`
+binds itself, the line is `cannot listen on 0.0.0.0:8787 (0.0.0.0:8787: Only one
+usage of each socket address (protocol/network address/port) is normally
+permitted)` and `serve` exits 1. With the default `127.0.0.1`, uvicorn binds and
+prints `error while attempting to bind on address ('127.0.0.1', 8787):
+[winerror 10048] only one usage of each socket address …`, and `serve` exits 3.
+Find the program that listens there with
+`Get-NetTCPConnection -State Listen -LocalPort 8787`, then
+`Get-Process -Id <OwningProcess>`; stop it, or choose another port (`serve
+--port N`, or `port` in the config).
+
+When the `cannot listen on` line ends `; Windows may reserve the port for
+Hyper-V, WSL or Docker (netsh int ipv4 show excludedportrange protocol=tcp), or
+another program holds it`, Windows will not bind that port at all (WSAEACCES,
+10013): choose a port outside the ranges that `netsh int ipv4 show
+excludedportrange protocol=tcp` lists. `doctor` says both before you start, under
+`proxy`: `port N is in use by something that does not answer
+/__llm-redact/status`, or `Windows will not bind port N`. A proxy started by the
+logon task (`llm-redact service install` prints it) has no console: the line is
+in `proxy.log`.
+
+## "the vault PATH cannot be kept private to this account: …" (Windows)
+
+On Windows a store is private through its NTFS access control list, not a mode
+bit: `serve` and `serve --check` give the vault, its `-wal` and `-shm` files and
+its folder a protected list that lets in only your account, SYSTEM and
+Administrators, and stop with this message when they cannot. `serve --check`
+prints it after `serve --check: FAIL:`, `serve` ends with it, and a proxy run
+as the logon task logs it as `serve did not start: …` in `proxy.log`. What
+follows the colon says why:
+
+- `another account owns it (NAME): its owner may always change who may open it,
+  and a handle it opened keeps its access, so it is not taken over; move it aside
+  or choose another path`: another account created the file, its folder or a
+  `-wal` or `-shm` beside it. llm-redact never takes such a file over. Move it
+  aside, or set `[vault] path` elsewhere (the default, under
+  `%LOCALAPPDATA%\llm-redact\data`, is private already).
+- `Windows names Everyone as its owner, as on a drive that keeps no access
+  control lists (FAT32, exFAT) …` and `its access control list did not hold (a
+  drive that keeps none, such as FAT32 or exFAT?) …`: the drive keeps no access
+  control lists, so nothing there can be private. Choose a path on an NTFS drive.
+- `Windows names no owner for it, so it cannot be kept private`: Windows gives
+  the file no owner to compare against; move the vault to an NTFS folder of your
+  own.
+- Windows' own words (`Access is denied`): your account may not change the list
+  of that file or folder. `icacls PATH` shows who may.
+
+`vault backup` says the same after `cannot keep the backup PATH private:`, and
+`init` after `cannot write PATH (`.
+
+## `doctor`: "PATH lets in NAMES (its NTFS access control list): remove those entries …" / "PATH: another account owns it …" (Windows)
+
+On Windows `doctor` reads the access control list of the vault (with its `-wal`
+and `-shm` files and its folder) and of the audit log, since POSIX mode bits
+are synthetic there. It FAILs a file another account owns (the owner may always
+change who can open it) and a list with an entry that lets in anyone but your
+account, SYSTEM and Administrators (`BUILTIN\Users`, for a file under a folder at
+the root of a drive), naming them. A vault made by an earlier release can show
+this. Run `llm-redact serve --check`: it opens the vault and sets the protected
+list, and `doctor` then says `… is private to your account (NTFS access control
+list, protected)`. A file `serve --check` leaves alone, and a file another
+account owns (which llm-redact never takes over), need the entries changed or the
+file moved: `icacls PATH` lists them. `WARN … cannot check its NTFS access
+control list (…)` means the list could not be read; the reason follows.
+
+## "another program holds PATH open (an editor, a virus scanner or a sync client): close it and run the command again" / "Windows refused to change PATH: another program may hold it open …" / "cannot replace FOLDER: a program holds its files …" (Windows)
+
+Windows will not rename or delete a file another program has open, and often
+answers "Access is denied" for it. Writing the config file (`init`, the
+llm-redact-pro config editor), `models pull --to` replacing a model folder and
+an assembled GLiNER folder each try such a step again for about two seconds, as
+a virus scanner, the search indexer or a sync client often holds a file for a
+moment after it is written, and only then say what to do:
+
+- The first form says another program holds the file: close it (an editor with
+  the config open, a sync client) and run the command again.
+- The second says Windows refused without saying why: the same cause, or your
+  account may not change the file (it is read-only, or its access control list
+  does not let you in). `icacls PATH` shows the list.
+- `cannot replace FOLDER: a program holds its files. A running proxy that loaded
+  this model holds them for as long as it runs …` (`models pull --to`): stop the
+  proxy and run the command again. The folder stays whole; the old one is put
+  back when the new one cannot move in. `FAIL  cannot write the model folders to
+  DIR (…)` takes the same advice.
+
+Linux and macOS retry nothing.
+
+## "reload: no proxy started in this logon session listens on port N" / "reload: cannot reach the proxy on port N (…)" / "another program holds the event Local\llm-redact-reload-N …" (Windows)
+
+Windows has no SIGHUP: `llm-redact reload [--port N]` asks the proxy on that
+port for the same reload by setting an event named
+`Local\llm-redact-reload-<port>`, which the proxy waits on, in the namespace of
+the logon session it runs in.
+
+- `no proxy started in this logon session listens on port N` (exit 1): none in
+  this session waits on that port. It is not running, it listens on another port
+  (`reload --port N`, or `reload --config PATH` for the config it was started
+  with), or it runs in another logon session (another account's, a remote
+  desktop's, a task that is not `Interactive`).
+- `cannot reach the proxy on port N (…)` (exit 1): the event cannot be opened.
+  Only the account that started the proxy, SYSTEM and administrators may set it.
+- `another program holds the event Local\llm-redact-reload-N, so llm-redact
+  reload will not reach this proxy (a restart applies a new configuration)`
+  (a WARNING when `serve` starts): the event is already held, most often by
+  another `llm-redact serve` on the same port, which this one then fails to
+  bind. A proxy that runs on without the event applies a new configuration only
+  after a restart.
+
 ## "config parses but does not BUILD: …"
 
 From `doctor`: the file is valid TOML but the detector build refuses it —
@@ -238,7 +349,8 @@ older transformers keeps it until the extra is installed again: run
 
 ## "config reload failed; keeping current config" / "changes require restart"
 
-Log lines from a `kill -HUP`. The first means the new file failed to parse
+Log lines from a reload (`kill -HUP`; `llm-redact reload` on Windows). The
+first means the new file failed to parse
 or build — the proxy deliberately keeps serving the old config rather than
 crash; fix the file (`serve --check` shows the error) and HUP again. The
 second lists sections that only apply on a full restart: host, port,

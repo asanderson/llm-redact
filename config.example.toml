@@ -1,5 +1,6 @@
 # llm-redact example configuration.
-# Copy to $XDG_CONFIG_HOME/llm-redact/config.toml (~/.config/llm-redact/config.toml)
+# Copy to $XDG_CONFIG_HOME/llm-redact/config.toml (~/.config/llm-redact/config.toml;
+# on Windows, %LOCALAPPDATA%\llm-redact\config.toml)
 # or pass explicitly: llm-redact serve --config ./config.toml
 # Every key is optional; the values below are the defaults unless noted.
 
@@ -371,7 +372,8 @@ fuzzy = true
 # type = "PROJECT"        # -> «PROJECT_001»; default "DENY"
 
 # Exact values never to redact (loopback/broadcast IPs are always allowed).
-allowlist = ["noreply@github.com"]
+# The default is an empty list; this entry is an example, not a default.
+# allowlist = ["noreply@github.com"]
 
 # Regexes; any detection whose value matches is suppressed. (not defaults)
 allowlist_patterns = ['^10\.', '^192\.168\.']

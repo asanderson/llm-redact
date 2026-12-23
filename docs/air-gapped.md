@@ -30,9 +30,10 @@ not seen by that check; the namespace still stops it)
    (`ghcr.io/asanderson/llm-redact:<version>-ner`: the `hf` and `gliner`
    extras on a CPU-only torch), or, without containers, a wheelhouse
    ([deployment.md, "Offline installs"](deployment.md#offline-installs-no-container)).
-   On native Windows, each release attaches one ready to install (without
-   the NER extras: [below](#native-windows-the-releases-wheelhouse)); a WSL
-   distribution takes the Linux path ([WSL](#wsl)).
+   On native Windows, each release after 1.13.1 attaches one ready to install
+   (without the NER extras:
+   [below](#native-windows-the-releases-wheelhouse)); a WSL distribution takes
+   the Linux path ([WSL](#wsl)).
 2. **The models**: one folder per model, written by `llm-redact models pull
    --to DIR`, with the manifest `llm-redact-models.json` beside them (every
    file's size and SHA-256). Each folder is self-contained: a GLiNER model's
@@ -154,8 +155,9 @@ off and that each model loads from its folder.
 
 ## Native Windows: the release's wheelhouse
 
-Each release attaches `llm-redact-X.Y.Z-wheelhouse-win_amd64.zip` to its
-GitHub Release: the release's wheel and every package `uv.lock` names for
+Each release after 1.13.1 attaches `llm-redact-X.Y.Z-wheelhouse-win_amd64.zip`
+to its GitHub Release (1.13.1 and the releases before it have none): the
+release's wheel and every package `uv.lock` names for
 the base install and the crypto, keyring, realtime and extract extras, as
 wheels for x64 Windows and Python 3.11 to 3.14, with the `requirements.txt`
 the install reads (each package at its locked version, with its SHA-256)

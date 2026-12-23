@@ -559,7 +559,12 @@ The fixes for those are in the [changelog](../CHANGELOG.md).
 - **Native reload and start at logon.** `llm-redact reload` sets a
   per-session named event whose handler starts the same reload as
   SIGHUP. `service install` registers a per-user Task Scheduler task
-  from generated XML and prints each command it runs.
+  from generated XML and prints each command it runs. *Status:* `reload`
+  is implemented. The registration is not: on Windows `service install`
+  registers nothing and exits 2, after printing the PowerShell for a
+  per-user logon task to run by hand
+  ([deployment.md](deployment.md#windows-start-at-logon)); no XML is
+  generated.
 - **WSL.** The Linux defaults apply (they are already in the Linux file
   system). A SQLite store on a Windows drive mounted into WSL (9p or
   DrvFs) is refused at startup, and `doctor` fails it. Mirrored

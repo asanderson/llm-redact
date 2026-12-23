@@ -11,12 +11,17 @@ reached any upstream at all:
 - a spelling that is not the API's own (an empty segment, a trailing slash,
   another case) of a route llm-redact recognizes is refused, never
   forwarded unredacted;
+- an Anthropic credential (an ``sk-ant-`` key or OAuth token) is never
+  forwarded to another provider's upstream by attribution: the paths
+  OpenAI shares with Anthropic are Anthropic's by it, another provider's
+  path family or markers refuse it;
 - the documented tool setups keep reaching the right provider, redacted.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -25,16 +30,23 @@ import pytest
 from llm_redact.config import Config, ProviderConfig
 from llm_redact.providers.attribution import attribute, provider_markers, unattributed_reason
 from llm_redact.proxy import create_app
+from local_refusals import refused_once
 
 EMAIL = "jane.doe@corp.example"
 OPENAI_KEY = "sk-proj-FAKEFAKEFAKE"
 ANTHROPIC_KEY = "sk-ant-api03-FAKEFAKE"
+CLAUDE_OAUTH = "sk-ant-oat01-FAKEFAKE"
 GOOGLE_KEY = "AIzaFAKEFAKEFAKE"
 PROXY = "http://127.0.0.1:8787"
 
 ANTHROPIC = {"x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01"}
 OPENAI = {"authorization": f"Bearer {OPENAI_KEY}"}
 GOOGLE = {"x-goog-api-key": GOOGLE_KEY, "x-goog-api-client": "google-genai-sdk/1.0"}
+# Claude Code's own first-party calls (/api/oauth/…, /api/claude_cli/…,
+# /api/hello) and its gateway model discovery: an OAuth bearer or an API key
+# and an anthropic-beta header, and no anthropic-version.
+CLAUDE_BEARER = {"authorization": f"Bearer {CLAUDE_OAUTH}", "anthropic-beta": "oauth-2025-04-20"}
+CLAUDE_KEY = {"x-api-key": ANTHROPIC_KEY, "anthropic-beta": "oauth-2025-04-20"}
 
 HOSTS = {
     "anthropic": "api.anthropic.com",
@@ -44,6 +56,7 @@ HOSTS = {
     "cohere": "api.cohere.com",
     "azure": "res.openai.azure.com",
     "bedrock": "bedrock-runtime.us-east-1.amazonaws.com",
+    "vertex": "us-central1-aiplatform.googleapis.com",
     "custom:lm": "lm.local",
 }
 
@@ -61,6 +74,7 @@ def _config() -> Config:
     providers = dict(Config().providers)
     providers["azure"] = ProviderConfig("https://res.openai.azure.com")
     providers["bedrock"] = ProviderConfig("https://bedrock-runtime.us-east-1.amazonaws.com")
+    providers["vertex"] = ProviderConfig("https://us-central1-aiplatform.googleapis.com")
     providers["custom:lm"] = ProviderConfig("http://lm.local")
     return Config(providers=providers)
 
@@ -132,6 +146,55 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
     ),
     ("anthropic-sdk", "DELETE", "/v1/files/file_011", ANTHROPIC, None, "anthropic", False),
     ("anthropic-sdk", "GET", "/v1/skills", ANTHROPIC, None, "anthropic", False),
+    # An Anthropic credential and no anthropic-version (Claude Code's gateway
+    # model discovery, a hand-written client): the /v1 paths OpenAI shares
+    # with Anthropic are Anthropic's by the credential. They went to the
+    # OpenAI upstream, credential included.
+    ("claude-gateway", "GET", "/v1/models", CLAUDE_BEARER, None, "anthropic", False),
+    ("claude-gateway", "GET", "/v1/models/claude-x", CLAUDE_KEY, None, "anthropic", False),
+    ("anthropic-key", "GET", "/v1/files", CLAUDE_KEY, None, "anthropic", False),
+    ("anthropic-key", "GET", "/v1/files/file_011", CLAUDE_BEARER, None, "anthropic", False),
+    ("anthropic-key", "GET", "/v1/files/file_011/content", CLAUDE_KEY, None, "anthropic", False),
+    ("anthropic-key", "DELETE", "/v1/files/file_011", CLAUDE_BEARER, None, "anthropic", False),
+    ("anthropic-key", "GET", "/v1/batches", CLAUDE_BEARER, None, "anthropic", False),
+    (
+        "anthropic-key",
+        "POST",
+        "/v1/batches",
+        CLAUDE_KEY,
+        {"input_file_id": "f"},
+        "anthropic",
+        False,
+    ),
+    # Two credential headers (a gateway token beside the API key) stay
+    # Anthropic's own, whatever the token looks like.
+    (
+        "claude-gateway-token",
+        "POST",
+        "/v1/messages",
+        {**ANTHROPIC, "authorization": "Bearer gateway-token"},
+        _chat(),
+        "anthropic",
+        True,
+    ),
+    (
+        "claude-gateway-token",
+        "GET",
+        "/v1/models",
+        {**ANTHROPIC, "authorization": "Bearer sk-gateway-token"},
+        None,
+        "anthropic",
+        False,
+    ),
+    (
+        "claude-gateway-token",
+        "GET",
+        "/v1/models",
+        {"x-api-key": ANTHROPIC_KEY, "authorization": "Bearer gateway-token"},
+        None,
+        "anthropic",
+        False,
+    ),
     # Codex CLI / OpenCode / the OpenAI SDKs (OPENAI_BASE_URL=http://127.0.0.1:8787/v1).
     ("codex", "POST", "/v1/responses", OPENAI, {"model": "m", "input": EMAIL}, "openai", True),
     ("openai-sdk", "POST", "/v1/chat/completions", OPENAI, _chat(), "openai", True),
@@ -161,6 +224,38 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
         "openai",
         False,
     ),
+    # The paths OpenAI shares with Anthropic stay OpenAI's for every OpenAI-style
+    # key: sk-proj-, the legacy sk-, OpenRouter's sk-or-.
+    ("openai-sdk", "GET", "/v1/files", OPENAI, None, "openai", False),
+    ("openai-sdk", "GET", "/v1/batches", OPENAI, None, "openai", False),
+    ("openai-sdk", "POST", "/v1/batches", OPENAI, {"input_file_id": "f"}, "openai", False),
+    (
+        "openai-sdk",
+        "GET",
+        "/v1/models/gpt-x",
+        {"authorization": "Bearer sk-FAKEFAKEFAKE"},
+        None,
+        "openai",
+        False,
+    ),
+    (
+        "openrouter",
+        "GET",
+        "/v1/models",
+        {"authorization": "Bearer sk-or-v1-FAKEFAKE"},
+        None,
+        "openai",
+        False,
+    ),
+    (
+        "openai-sdk",
+        "POST",
+        "/v1/moderations",
+        {"authorization": "Bearer sk-FAKEFAKEFAKE"},
+        {"input": "x"},
+        "openai",
+        False,
+    ),
     # Gemini CLI / google-genai (GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8787).
     (
         "gemini",
@@ -175,6 +270,26 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
     ("gemini", "GET", f"/v1/models?key={GOOGLE_KEY}", {}, None, "gemini", False),
     ("gemini", "GET", "/v1/models", {"x-goog-api-key": GOOGLE_KEY}, None, "gemini", False),
     ("gemini", "POST", "/upload/v1beta/files", GOOGLE, {"file": {}}, "gemini", False),
+    # Vertex AI express mode: a Google API key on Vertex's own path family
+    # stays Vertex's, never the Gemini API host's.
+    (
+        "vertex-express",
+        "GET",
+        "/v1/projects/p/locations/us-central1/publishers/google/models",
+        {"x-goog-api-key": GOOGLE_KEY},
+        None,
+        "vertex",
+        False,
+    ),
+    (
+        "vertex-express",
+        "GET",
+        f"/v1/projects/p/locations/us-central1/publishers/google/models?key={GOOGLE_KEY}",
+        {},
+        None,
+        "vertex",
+        False,
+    ),
     # Gemini's OpenAI-compatible surface (base .../v1beta/openai/).
     (
         "gemini-openai",
@@ -198,6 +313,27 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
     ("ollama", "POST", "/api/chat", {}, _chat(), "ollama", True),
     ("ollama", "GET", "/api/tags", {}, None, "ollama", False),
     ("ollama", "POST", "/api/show", {}, {"model": "llama3"}, "ollama", False),
+    ("ollama", "POST", "/api/pull", {}, {"model": "llama3"}, "ollama", False),
+    (
+        "ollama-cloud",
+        "GET",
+        "/api/me",
+        {"authorization": "Bearer FAKE-ollama-key"},
+        None,
+        "ollama",
+        False,
+    ),
+    # anthropic-version / anthropic-beta alone are no credential: they never
+    # conflict with another provider's path family, which wins as before.
+    (
+        "ollama",
+        "POST",
+        "/api/pull",
+        {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"},
+        {"model": "llama3"},
+        "ollama",
+        False,
+    ),
     # Cohere (base_url=http://127.0.0.1:8787).
     ("cohere", "POST", "/v2/chat", {"authorization": "Bearer co-key"}, _chat(), "cohere", True),
     ("cohere", "GET", "/v2/models", {"authorization": "Bearer co-key"}, None, "cohere", False),
@@ -230,6 +366,66 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
         True,
     ),
     ("custom", "POST", "/custom/lm/v1/chat/completions", OPENAI, _chat(), "custom:lm", True),
+    # A custom upstream is addressed by name: any key goes there, OpenRouter's
+    # and an Anthropic one (an Anthropic-compatible gateway) included.
+    (
+        "openrouter",
+        "POST",
+        "/custom/lm/v1/chat/completions",
+        {"authorization": "Bearer sk-or-v1-FAKEFAKE"},
+        _chat(),
+        "custom:lm",
+        True,
+    ),
+    ("custom", "POST", "/custom/lm/v1/chat/completions", CLAUDE_BEARER, _chat(), "custom:lm", True),
+    ("custom", "POST", "/custom/lm/v1/some/unknown/tail", CLAUDE_KEY, _chat(), "custom:lm", False),
+    ("custom", "GET", "/custom/lm/api/hello", CLAUDE_BEARER, None, "custom:lm", False),
+    # Anthropic's SDKs for Vertex and Bedrock send anthropic-* headers to
+    # Google's and AWS's paths, with a cloud credential: still theirs.
+    (
+        "claude-on-vertex",
+        "POST",
+        "/v1/projects/p/locations/us-central1/publishers/anthropic/models/claude-s:rawPredict",
+        {
+            "authorization": "Bearer ya29.FAKE",
+            "anthropic-version": "2023-06-01",
+            "anthropic-beta": "context-1m-2025-08-07",
+        },
+        {"anthropic_version": "vertex-2023-10-16", **_chat()},
+        "vertex",
+        True,
+    ),
+    (
+        "claude-on-vertex",
+        "GET",
+        "/v1/projects/p/locations/us-central1/batchPredictionJobs",
+        {"authorization": "Bearer ya29.FAKE", "anthropic-version": "2023-06-01"},
+        None,
+        "vertex",
+        False,
+    ),
+    (
+        "claude-on-bedrock",
+        "POST",
+        "/model/anthropic.claude-s/invoke",
+        {
+            "authorization": "Bearer ABSK",
+            "anthropic-version": "bedrock-2023-05-31",
+            "anthropic-beta": "context-1m-2025-08-07",
+        },
+        {"anthropic_version": "bedrock-2023-05-31", **_chat()},
+        "bedrock",
+        True,
+    ),
+    (
+        "claude-on-bedrock",
+        "GET",
+        "/model/m/unknown-op",
+        {"authorization": "Bearer ABSK", "anthropic-version": "bedrock-2023-05-31"},
+        None,
+        "bedrock",
+        False,
+    ),
 ]
 
 
@@ -255,6 +451,8 @@ async def test_documented_tool_requests_reach_their_provider(
     if redacted:
         assert EMAIL not in sent.content.decode("utf-8") and "«EMAIL_001»" in sent.content.decode()
     # The client's own credential went to the provider it belongs to only.
+    if headers is CLAUDE_BEARER or headers is CLAUDE_KEY:
+        assert all(sent.headers[name] == value for name, value in headers.items())
     if headers is ANTHROPIC:
         assert sent.headers["x-api-key"] == ANTHROPIC_KEY and sent.url.host == HOSTS["anthropic"]
     if headers is OPENAI:
@@ -349,6 +547,139 @@ async def test_an_unattributable_request_is_a_recorded_local_404(
     assert upstream.requests == []
     (row,) = app.state.proxy.recent
     assert row["status"] == 404 and row["provider"] is None
+
+
+# --- an Anthropic credential never follows attribution to another provider's upstream ------
+
+# (method, target, body, the provider the target addresses): routes no adapter
+# recognizes. The first eight are Claude Code's own first-party calls — /api/…
+# is Ollama's path family too, which once got them, the OAuth bearer and the
+# beta header with them; the rest are one route of each other family, and
+# an OpenAI resource (which attribution would otherwise hand to OpenAI).
+OTHER_PROVIDERS_PATHS: list[tuple[str, str, Any, str]] = [
+    ("GET", "/api/oauth/profile", None, "ollama"),
+    ("GET", "/api/claude_cli/bootstrap", None, "ollama"),
+    ("GET", "/api/oauth/usage", None, "ollama"),
+    ("GET", "/api/claude_code/policy_limits", None, "ollama"),
+    ("GET", "/api/hello", None, "ollama"),
+    ("HEAD", "/api/hello", None, "ollama"),
+    ("POST", "/api/event_logging/v2/batch", {"events": []}, "ollama"),
+    ("POST", "/api/oauth/claude_cli/create_api_key", {}, "ollama"),
+    ("POST", "/api/pull", {"model": "llama3"}, "ollama"),
+    ("GET", "/v1beta/models/m:unknownVerb", None, "gemini"),
+    ("GET", "/v1/projects/p/locations/l/batchPredictionJobs", None, "vertex"),
+    ("GET", "/openai/unknown", None, "azure"),
+    ("POST", "/model/m/unknown-op", {}, "bedrock"),
+    ("GET", "/v2/datasets", None, "cohere"),
+    ("POST", "/v1/moderations", {"input": "x"}, "openai"),
+]
+
+
+@pytest.mark.parametrize("headers", [CLAUDE_BEARER, CLAUDE_KEY], ids=["bearer", "x-api-key"])
+@pytest.mark.parametrize(
+    ("method", "target", "body", "provider"),
+    OTHER_PROVIDERS_PATHS,
+    ids=[f"{row[0]} {row[1]}" for row in OTHER_PROVIDERS_PATHS],
+)
+async def test_an_anthropic_credential_never_reaches_another_providers_upstream(
+    method: str,
+    target: str,
+    body: Any,
+    provider: str,
+    headers: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A recorded local 404 that names the kind of conflict — never the
+    credential, in the answer or the log — and nothing reaches any upstream."""
+    caplog.set_level(logging.INFO)
+    app, upstream = _app()
+    response = await _send(app, method, target, headers=headers, body=body)
+    assert response.status_code == 404
+    assert upstream.requests == []
+    (row,) = app.state.proxy.recent
+    assert row["status"] == 404 and row["provider"] is None and row["path"] == target
+    refused_once(app.state.proxy, "unattributed", "passthrough")
+    for secret in (ANTHROPIC_KEY, CLAUDE_OAUTH):
+        assert secret not in response.text and secret not in caplog.text
+    if method != "HEAD":
+        message = response.json()["error"]["message"]
+        assert "Anthropic credential" in message and f"for the {provider} API" in message
+        assert "so it was not forwarded" in message
+
+
+async def test_that_refusal_replaces_the_disabled_provider_one() -> None:
+    """With Ollama disabled the same call was a recorded 502 naming it; the
+    credential's conflict is answered first now: the same local 404."""
+    providers = {
+        **_config().providers,
+        "ollama": ProviderConfig("http://127.0.0.1:11434", enabled=False),
+    }
+    app, upstream = _app(Config(providers=providers))
+    response = await _send(app, "GET", "/api/oauth/profile", headers=CLAUDE_BEARER)
+    assert response.status_code == 404 and upstream.requests == []
+    refused_once(app.state.proxy, "unattributed", "passthrough")
+
+
+@pytest.mark.parametrize(
+    ("target", "headers", "markers"),
+    [
+        ("/v1/models", {**CLAUDE_KEY, "x-goog-api-key": GOOGLE_KEY}, "anthropic, gemini"),
+        (f"/v1/models?key={GOOGLE_KEY}", CLAUDE_KEY, "anthropic, gemini"),
+        ("/v1/models", {**CLAUDE_KEY, "openai-organization": "org-FAKE"}, "anthropic, openai"),
+        ("/v1/files", {**CLAUDE_BEARER, "x-goog-api-client": "sdk/1"}, "anthropic, gemini"),
+        ("/v1/batches", {**CLAUDE_KEY, "x-fern-sdk-name": "cohere"}, "anthropic, cohere"),
+    ],
+)
+async def test_an_anthropic_credential_beside_another_providers_markers_attributes_nothing(
+    target: str, headers: dict[str, str], markers: str
+) -> None:
+    """On the paths OpenAI shares with Anthropic the credential is Anthropic's
+    marker, and markers of two providers attribute nothing (the key once went
+    to Google's or OpenAI's upstream on the other's marker)."""
+    app, upstream = _app()
+    response = await _send(app, "GET", target, headers=headers)
+    assert response.status_code == 404 and upstream.requests == []
+    assert f"more than one provider ({markers})" in response.json()["error"]["message"]
+    for secret in (ANTHROPIC_KEY, GOOGLE_KEY):
+        assert secret not in response.text
+    refused_once(app.state.proxy, "unattributed", "passthrough")
+
+
+async def test_every_credential_header_entry_is_read() -> None:
+    """A repeated header is several entries, and an intermediary may fold them
+    into one comma list: an OpenAI key first once hid the Anthropic one behind
+    it (the first Authorization decided), and a folded list was one token."""
+    app, upstream = _app()
+    bearers = [
+        ("authorization", f"Bearer {OPENAI_KEY}"),
+        ("authorization", f"Bearer {CLAUDE_OAUTH}"),
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
+        for headers in (
+            bearers,
+            bearers[::-1],
+            [("authorization", f"Bearer {OPENAI_KEY}, Bearer {CLAUDE_OAUTH}")],
+            [("x-api-key", f"other-key, {ANTHROPIC_KEY}")],
+        ):
+            response = await client.post(
+                PROXY + "/v1/moderations", headers=headers, json={"input": "x"}
+            )
+            assert response.status_code == 404, headers
+    assert upstream.requests == []
+
+
+async def test_the_guard_covers_attribution_not_the_routes_an_adapter_recognizes() -> None:
+    """The documented residual (docs/threat-model.md): a route an adapter
+    recognizes is addressed by that adapter and the operator's
+    [providers.NAME] upstream, not guessed by attribution, so a stray
+    Anthropic credential on a recognized non-Anthropic route still goes to
+    that provider's upstream. Flip this test when that gap is closed."""
+    app, upstream = _app()
+    response = await _send(app, "POST", "/api/chat", headers=CLAUDE_BEARER, body=_chat())
+    assert response.status_code == 200
+    (sent,) = upstream.requests
+    assert sent.url.host == HOSTS["ollama"]
+    assert sent.headers["authorization"] == f"Bearer {CLAUDE_OAUTH}"
 
 
 async def test_a_path_under_an_extra_prefix_is_refused() -> None:
@@ -620,6 +951,119 @@ def test_attribution_prefers_families_then_markers_then_openai() -> None:
         {"anthropic-version": "1", "openai-beta": "x"}
     )
     assert unattributed_reason({}) == "no path family or provider marker names its provider"
+
+
+# --- the Anthropic credential rules ---------------------------------------------------------
+
+KEY = {"x-api-key": ANTHROPIC_KEY}
+BEARER = {"authorization": f"Bearer {CLAUDE_OAUTH}"}
+# One path of each family that is not Anthropic's, and the provider it names.
+OTHER_FAMILIES = {
+    "/v1beta/models": "gemini",
+    "/upload/v1beta/files": "gemini",
+    "/download/v1beta/files/f": "gemini",
+    "/v1/projects/p/locations/l/x": "vertex",
+    "/v1/publishers/google/models": "vertex",
+    "/v1beta1/x": "vertex",
+    "/openai/deployments/d/x": "azure",
+    "/model/m/x": "bedrock",
+    "/guardrail/g1": "bedrock",
+    "/async-invoke": "bedrock",
+    "/api/oauth/profile": "ollama",
+    "/api/hello": "ollama",
+    "/v2/datasets": "cohere",
+}
+# The /v1 paths OpenAI's clients and Anthropic's both use.
+SHARED = ("/v1/models", "/v1/files", "/v1/batches")
+
+
+def test_an_anthropic_credential_never_follows_a_path_family_to_another_provider() -> None:
+    for credential in (KEY, BEARER, {**KEY, **BEARER}):
+        for path, family in OTHER_FAMILIES.items():
+            assert attribute(path, credential) is None, path
+            # anthropic-version beside it changes nothing: the credential is the conflict.
+            assert attribute(path, {**credential, "anthropic-version": "2023-06-01"}) is None, path
+            # Without it the family is its provider's — whatever Anthropic markers say.
+            assert attribute(path, {}) == family
+            assert attribute(path, {"anthropic-version": "2023-06-01", "anthropic-beta": "b"}) == (
+                family
+            ), path
+        # Anthropic's own families keep it; a custom upstream is addressed by name.
+        for path in ("/v1/messages", "/v1/messages/batches", "/v1/complete", "/v1/organizations/u"):
+            assert attribute(path, credential) == "anthropic", path
+        assert attribute("/custom/lm/api/hello", credential) == "custom:lm"
+        assert attribute("/custom/nowhere/x", credential) == "custom:nowhere"
+    # Express-mode Vertex: a Google key on Vertex's family stays Vertex's.
+    assert attribute("/v1/projects/p/x", {"x-goog-api-key": GOOGLE_KEY}) == "vertex"
+    assert attribute("/v1/projects/p/x", {}, f"key={GOOGLE_KEY}") == "vertex"
+
+
+def test_an_anthropic_credential_decides_the_paths_openai_shares() -> None:
+    from llm_redact.providers.attribution import OPENAI_PREFIXES
+
+    for prefix in SHARED:
+        for path in (prefix, prefix + "/x", prefix + "/x/content"):
+            assert attribute(path, KEY) == attribute(path, BEARER) == "anthropic", path
+            assert attribute(path, {}) == "openai"
+            assert attribute(path, {"authorization": f"Bearer {OPENAI_KEY}"}) == "openai"
+    # An OpenAI-only resource is never handed to OpenAI with it ...
+    for prefix in set(OPENAI_PREFIXES) - set(SHARED):
+        assert attribute(prefix + "/x", KEY) is None, prefix
+        assert attribute(prefix + "/x", BEARER) is None, prefix
+        # ... while the version marker still identifies newer Anthropic endpoints.
+        assert attribute(prefix + "/x", {"anthropic-version": "2023-06-01"}) == "anthropic"
+    assert attribute("/x", {**KEY, "anthropic-version": "2023-06-01"}) == "anthropic"
+    # A key alone says nothing about a path nobody claims, as before.
+    for path in ("/v1/foo", "/x", "/v1/embed", "/somewhere"):
+        assert attribute(path, KEY) is None and attribute(path, BEARER) is None, path
+
+
+def test_attribute_refuses_an_anthropic_credential_beside_another_providers_markers() -> None:
+    others = (
+        {"x-goog-api-key": GOOGLE_KEY},
+        {"openai-beta": "assistants=v2"},
+        {"x-fern-sdk-name": "cohere"},
+    )
+    for path in (*SHARED, "/v1/foo", "/x"):
+        for other in others:
+            assert attribute(path, {**KEY, **other}) is None, (path, other)
+            # anthropic-version beside them does not turn the conflict into a vote.
+            assert attribute(path, {**KEY, **other, "anthropic-version": "1"}) is None
+        assert attribute(path, KEY, f"key={GOOGLE_KEY}") is None
+    # Without the credential the pre-existing rules stand.
+    assert attribute("/v1/models", {**OPENAI, "openai-beta": "x"}) == "openai"
+    # A second credential that is no provider's marker is no conflict.
+    assert attribute("/v1/models", {**KEY, "authorization": "Bearer gateway-token"}) == "anthropic"
+    assert attribute("/v1/models", {**KEY, "authorization": "Bearer sk-gateway"}) == "anthropic"
+
+
+def test_the_refusal_names_the_kind_of_conflict_and_no_value() -> None:
+    on_path = unattributed_reason(BEARER, "", "/api/oauth/profile")
+    assert on_path == (
+        "it carries an Anthropic credential on a request for the ollama API, and an Anthropic"
+        " credential is not attributed to another provider"
+    )
+    assert "for the gemini API" in unattributed_reason(KEY, "", "/v1beta/models/m:x")
+    assert "for the vertex API" in unattributed_reason(KEY, "", "/v1/projects/p/x")
+    assert "for the openai API" in unattributed_reason(KEY, "", "/v1/moderations")
+    # On a marker's word, not a path's.
+    assert "for the gemini API" in unattributed_reason(
+        {**KEY, "x-goog-api-key": GOOGLE_KEY}, "", "/x"
+    )
+    # Two providers' markers, the credential's counted on the shared paths.
+    both = {**KEY, "x-goog-api-key": GOOGLE_KEY}
+    assert unattributed_reason(both, "", "/v1/models").endswith("provider (anthropic, gemini)")
+    assert unattributed_reason(KEY, f"key={GOOGLE_KEY}", "/v1/files").endswith(
+        "provider (anthropic, gemini)"
+    )
+    # No value in any of them, and the unchanged texts stand without a conflict.
+    for reason in (on_path, unattributed_reason(both, "", "/v1/models")):
+        for secret in (ANTHROPIC_KEY, CLAUDE_OAUTH, GOOGLE_KEY):
+            assert secret not in reason
+    for path in ("/v1/foo", "/custom/lm/x", ""):
+        assert unattributed_reason(KEY, "", path) == (
+            "no path family or provider marker names its provider"
+        )
 
 
 def test_custom_tails_never_cross_into_a_nested_resource() -> None:

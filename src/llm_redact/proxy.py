@@ -5218,7 +5218,7 @@ def _unattributed_refused(
     a recorded local 404 — forwarding to a guessed provider would hand it
     another provider's credential and the client's unredacted content. The
     message names the path (never the query) and the marker KINDS."""
-    reason = unattributed_reason(request.headers, request.url.query)
+    reason = unattributed_reason(request.headers, request.url.query, path)
     state.record_request(
         session=state.config.vault.session,
         provider=None,

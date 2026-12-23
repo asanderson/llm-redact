@@ -112,8 +112,10 @@ answered **locally** instead (never forwarded) — Anthropic shape when
 the request carries `anthropic-version`, OpenAI shape otherwise — so
 Claude Code's gateway model discovery works. The local answer sits
 behind the same gates as every proxy-generated reply for a real API
-path: the provider the request is addressed to (`anthropic` for the
-Anthropic-shaped call, `openai` otherwise) refuses it 502 when disabled,
+path: the provider the request is addressed to (`anthropic` when it carries
+`anthropic-version` or an Anthropic credential, `openai` otherwise: a request
+with only a credential is gated as Anthropic's and answered in the OpenAI shape)
+refuses it 502 when disabled,
 and an llm-redact-pro access gate refuses an unadmitted client 403,
 before the catalog is consulted. The rows do not change: that answer is
 a routing feature, not a redaction classification. Under `[routing]` the id-only rows here and below —

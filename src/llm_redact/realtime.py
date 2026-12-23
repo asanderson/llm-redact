@@ -106,6 +106,7 @@ from llm_redact.metrics import LocalRefusal
 from llm_redact.ner_prefetch import collect, prefetch
 from llm_redact.placeholders import json_floors, may_carry_tokens, token_floors
 from llm_redact.plugin_api import ContentFacts, UpstreamAuthError
+from llm_redact.providers.attribution import credential_conflict
 from llm_redact.providers.base import (
     SYSTEM_NOTE,
     body_string,
@@ -1531,6 +1532,10 @@ async def ws_handle(websocket: WebSocket) -> None:
         # forward an unknown WS path to; refusing is the only safe answer.
         state.count_local_refusal("unattributed", None)
         await _reject(websocket, "no realtime route for this path")
+        return
+    if credential_conflict(adapter.provider, websocket.headers, websocket.url.query):
+        _record_ws_refusal(state, None, path, 404, started, kind="unattributed")
+        await _reject(websocket, "credential conflicts with the realtime route", code=1008)
         return
     if provider_config is None or not provider_config.upstream_base_url:
         _record_ws_refusal(state, adapter, path, 502, started, kind="no_upstream")

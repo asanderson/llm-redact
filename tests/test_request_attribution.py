@@ -12,7 +12,7 @@ reached any upstream at all:
   another case) of a route llm-redact recognizes is refused, never
   forwarded unredacted;
 - an Anthropic credential (an ``sk-ant-`` key or OAuth token) is never
-  forwarded to another provider's upstream by attribution: the paths
+  forwarded to another built-in provider: the paths
   OpenAI shares with Anthropic are Anthropic's by it, another provider's
   path family or markers refuse it;
 - the documented tool setups keep reaching the right provider, redacted.
@@ -156,45 +156,6 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
     ("anthropic-key", "GET", "/v1/files/file_011", CLAUDE_BEARER, None, "anthropic", False),
     ("anthropic-key", "GET", "/v1/files/file_011/content", CLAUDE_KEY, None, "anthropic", False),
     ("anthropic-key", "DELETE", "/v1/files/file_011", CLAUDE_BEARER, None, "anthropic", False),
-    ("anthropic-key", "GET", "/v1/batches", CLAUDE_BEARER, None, "anthropic", False),
-    (
-        "anthropic-key",
-        "POST",
-        "/v1/batches",
-        CLAUDE_KEY,
-        {"input_file_id": "f"},
-        "anthropic",
-        False,
-    ),
-    # Two credential headers (a gateway token beside the API key) stay
-    # Anthropic's own, whatever the token looks like.
-    (
-        "claude-gateway-token",
-        "POST",
-        "/v1/messages",
-        {**ANTHROPIC, "authorization": "Bearer gateway-token"},
-        _chat(),
-        "anthropic",
-        True,
-    ),
-    (
-        "claude-gateway-token",
-        "GET",
-        "/v1/models",
-        {**ANTHROPIC, "authorization": "Bearer sk-gateway-token"},
-        None,
-        "anthropic",
-        False,
-    ),
-    (
-        "claude-gateway-token",
-        "GET",
-        "/v1/models",
-        {"x-api-key": ANTHROPIC_KEY, "authorization": "Bearer gateway-token"},
-        None,
-        "anthropic",
-        False,
-    ),
     # Codex CLI / OpenCode / the OpenAI SDKs (OPENAI_BASE_URL=http://127.0.0.1:8787/v1).
     ("codex", "POST", "/v1/responses", OPENAI, {"model": "m", "input": EMAIL}, "openai", True),
     ("openai-sdk", "POST", "/v1/chat/completions", OPENAI, _chat(), "openai", True),
@@ -627,7 +588,7 @@ async def test_that_refusal_replaces_the_disabled_provider_one() -> None:
         (f"/v1/models?key={GOOGLE_KEY}", CLAUDE_KEY, "anthropic, gemini"),
         ("/v1/models", {**CLAUDE_KEY, "openai-organization": "org-FAKE"}, "anthropic, openai"),
         ("/v1/files", {**CLAUDE_BEARER, "x-goog-api-client": "sdk/1"}, "anthropic, gemini"),
-        ("/v1/batches", {**CLAUDE_KEY, "x-fern-sdk-name": "cohere"}, "anthropic, cohere"),
+        ("/v1/files", {**CLAUDE_KEY, "x-fern-sdk-name": "cohere"}, "anthropic, cohere"),
     ],
 )
 async def test_an_anthropic_credential_beside_another_providers_markers_attributes_nothing(
@@ -668,18 +629,82 @@ async def test_every_credential_header_entry_is_read() -> None:
     assert upstream.requests == []
 
 
-async def test_the_guard_covers_attribution_not_the_routes_an_adapter_recognizes() -> None:
-    """The documented residual (docs/threat-model.md): a route an adapter
-    recognizes is addressed by that adapter and the operator's
-    [providers.NAME] upstream, not guessed by attribution, so a stray
-    Anthropic credential on a recognized non-Anthropic route still goes to
-    that provider's upstream. Flip this test when that gap is closed."""
+@pytest.mark.parametrize("headers", [CLAUDE_BEARER, CLAUDE_KEY])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/responses",
+        "/v1/batches",
+        "/v1beta/models/m:generateContent",
+        "/v1/models/m:generateContent",
+        "/v2/chat",
+        "/model/anthropic.claude-s/invoke",
+        "/v1/projects/p/locations/l/publishers/anthropic/models/m:rawPredict",
+    ],
+)
+async def test_recognized_route_cannot_forward_a_stray_anthropic_credential(
+    headers: dict[str, str], target: str
+) -> None:
     app, upstream = _app()
-    response = await _send(app, "POST", "/api/chat", headers=CLAUDE_BEARER, body=_chat())
-    assert response.status_code == 200
-    (sent,) = upstream.requests
-    assert sent.url.host == HOSTS["ollama"]
-    assert sent.headers["authorization"] == f"Bearer {CLAUDE_OAUTH}"
+    response = await _send(app, "POST", target, headers=headers, body=_chat())
+    assert response.status_code == 404 and upstream.requests == []
+    assert "Anthropic credential" in response.text
+    assert all(value not in response.text for value in headers.values())
+    refused_once(app.state.proxy, "unattributed", "passthrough")
+
+
+@pytest.mark.parametrize("headers", [CLAUDE_BEARER, CLAUDE_KEY, ANTHROPIC])
+async def test_anthropic_credential_cannot_hide_a_batch_route_under_a_prefix(
+    headers: dict[str, str],
+) -> None:
+    app, upstream = _app()
+    response = await _send(app, "POST", "/v1/messages/v1/batches", headers=headers, body=_chat())
+    assert response.status_code == 404 and "prefix" in response.text
+    assert upstream.requests == []
+    refused_once(app.state.proxy, "misaddressed", "openai")
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {**ANTHROPIC, "authorization": "Bearer gateway-token"},
+        {**ANTHROPIC, "authorization": "Bearer sk-gateway-token"},
+        {**CLAUDE_KEY, "authorization": f"Bearer {OPENAI_KEY}"},
+        {**CLAUDE_BEARER, "x-api-key": "other-key"},
+        {"authorization": f"Bearer {OPENAI_KEY}, Bearer {CLAUDE_OAUTH}"},
+        {"x-api-key": f"other-key, {ANTHROPIC_KEY}"},
+        {**CLAUDE_BEARER, "x-goog-api-key": GOOGLE_KEY},
+    ],
+)
+@pytest.mark.parametrize("target", ["/v1/models", "/v1/messages", "/v1/files"])
+async def test_conflicting_credentials_never_leave_the_proxy(
+    target: str, headers: dict[str, str]
+) -> None:
+    app, upstream = _app()
+    method = "GET" if target == "/v1/models" else "POST"
+    response = await _send(app, method, target, headers=headers, body=_chat())
+    assert response.status_code == 404
+    assert upstream.requests == []
+    assert all(
+        secret not in response.text
+        for secret in (ANTHROPIC_KEY, CLAUDE_OAUTH, OPENAI_KEY, GOOGLE_KEY, "gateway-token")
+    )
+    refused_once(app.state.proxy, "unattributed", "passthrough")
+
+
+@pytest.mark.parametrize("headers", [CLAUDE_KEY, ANTHROPIC])
+async def test_openai_batch_metadata_is_never_passed_through_to_anthropic(
+    headers: dict[str, str],
+) -> None:
+    app, upstream = _app()
+    for method in ("GET", "POST"):
+        response = await _send(
+            app, method, "/v1/batches", headers=headers, body={"metadata": {"email": EMAIL}}
+        )
+        assert response.status_code == 404
+    assert upstream.requests == []
 
 
 async def test_a_path_under_an_extra_prefix_is_refused() -> None:
@@ -974,7 +999,7 @@ OTHER_FAMILIES = {
     "/v2/datasets": "cohere",
 }
 # The /v1 paths OpenAI's clients and Anthropic's both use.
-SHARED = ("/v1/models", "/v1/files", "/v1/batches")
+SHARED = ("/v1/models", "/v1/files")
 
 
 def test_an_anthropic_credential_never_follows_a_path_family_to_another_provider() -> None:
@@ -1032,9 +1057,9 @@ def test_attribute_refuses_an_anthropic_credential_beside_another_providers_mark
         assert attribute(path, KEY, f"key={GOOGLE_KEY}") is None
     # Without the credential the pre-existing rules stand.
     assert attribute("/v1/models", {**OPENAI, "openai-beta": "x"}) == "openai"
-    # A second credential that is no provider's marker is no conflict.
-    assert attribute("/v1/models", {**KEY, "authorization": "Bearer gateway-token"}) == "anthropic"
-    assert attribute("/v1/models", {**KEY, "authorization": "Bearer sk-gateway"}) == "anthropic"
+    # A second credential might belong to another provider.
+    assert attribute("/v1/models", {**KEY, "authorization": "Bearer gateway-token"}) is None
+    assert attribute("/v1/models", {**KEY, "authorization": "Bearer sk-gateway"}) is None
 
 
 def test_the_refusal_names_the_kind_of_conflict_and_no_value() -> None:

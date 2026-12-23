@@ -122,17 +122,17 @@ a routing feature, not a redaction classification. Under `[routing]` the id-only
 so they take the protocol's `default_upstream` unless a path-matched
 rule names another; their classification is unchanged.
 
-Anthropic's beta Files API shares its paths (`/v1/files...`) with
-OpenAI's, and OpenAI's batches (`/v1/batches…`) are shared the same way.
-Routing is header-aware here: a request carrying the `anthropic-version`
-header or an Anthropic credential (and no other provider's marker) takes
-the Anthropic rows above and reaches the ANTHROPIC upstream (the batches
-pass through to it); everything else takes the OpenAI files handling below
-(a request carrying the markers of both providers is neither's: a recorded
-404). Any other request with
-`anthropic-version` that no route matches is Anthropic's too (a newer
-Anthropic API such as `/v1/skills`) — see [requests no route
-matches](#requests-no-route-matches).
+Anthropic and OpenAI share the Models and Files paths. A sole Anthropic
+marker (`anthropic-version` or an `sk-ant-` credential) selects the
+Anthropic rows above, preserving upload scanning and download restoration.
+Conflicting markers on these paths give a recorded 404.
+
+[Anthropic batches](https://platform.claude.com/docs/en/api/messages/batches/create)
+use `/v1/messages/batches`. An Anthropic credential on
+[OpenAI's `/v1/batches`](https://platform.openai.com/docs/api-reference/batch/create)
+is refused locally. For compatibility, `anthropic-version` alone still
+selects Anthropic pass-through for batches. See
+[requests no route matches](#requests-no-route-matches).
 
 ## OpenAI
 
@@ -576,20 +576,14 @@ api.anthropic.com):
    prefixes (`/v1/chat`, `/v1/files`, `/v1/fine_tuning`, `/v1/assistants`,
    `/v1/organization`, …).
 
-An **Anthropic credential** (`sk-ant-…` in `x-api-key` or as the Bearer token,
-read in every entry of a repeated or comma-folded header) is checked on top of
-the three rules: it is never attributed to another provider. On `/v1/models`,
-`/v1/files…` and `/v1/batches…` — the paths OpenAI shares — it is Anthropic's
-marker, as `anthropic-version` is (markers of two providers still attribute
-nothing). A request that carries it and whose path family, markers or OpenAI
-key or prefix name another provider is a recorded 404 whose message names the
-kind of conflict and no value: `/api/oauth/profile` and `/api/hello` (Anthropic's
-first-party API, which is also Ollama's `/api` family) included. A
-`/custom/NAME/…` upstream takes any key, `anthropic-version` and
-`anthropic-beta` alone are no credential, and an Anthropic key on a path nobody
-claims is as unattributable as before. A route an adapter recognizes is not
-attributed at all: its provider is the adapter's
-([threat-model.md](threat-model.md)).
+The proxy also checks for an **Anthropic credential** (`sk-ant-` in
+`x-api-key` or `Authorization`). It checks repeated and comma-folded fields
+on recognized routes, pass-through and realtime upgrades. A request that
+would carry the credential to another built-in provider, or pairs it with
+another provider's marker or credential, stops locally (HTTP 404 or WebSocket
+close 1008). This includes `/api/oauth/profile` and `/api/hello` under
+Ollama's `/api` prefix. Named `/custom/NAME/…` routes accept any key.
+A key alone leaves an unknown path unattributed.
 
 Anything else is answered locally with a **recorded 404** that names the
 path (never the query) and why, and nothing is forwarded. So are paths

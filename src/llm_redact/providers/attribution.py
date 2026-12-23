@@ -38,10 +38,9 @@ marker, as ``anthropic-version`` is, so rule 2 attributes them to Anthropic
 key says nothing about a path nobody claims. A named custom upstream
 (``/custom/NAME/…``) is addressed explicitly and takes any key, and
 ``anthropic-version`` / ``anthropic-beta`` alone are no credential (Anthropic's
-SDKs for Vertex and Bedrock send them to Google's and AWS's paths). A route an
-adapter RECOGNIZES never comes here (``ProxyState.provider_for``): its provider
-is the adapter's, so a stray credential on one goes with it, the paths shared
-with OpenAI excepted (their adapters decline an Anthropic-marked request).
+SDKs for Vertex and Bedrock send them to Google's and AWS's paths).
+Matched HTTP and realtime routes also check credential_conflict before
+using the adapter's provider. An explicit custom provider remains exempt.
 """
 
 import urllib.parse
@@ -105,11 +104,8 @@ OPENAI_PREFIXES: tuple[str, ...] = (
     "/v1/organization",
 )
 
-# The /v1 paths OpenAI's clients and Anthropic's both use (the model listing,
-# the Files API, and the batches OpenAI's adapter hands to Anthropic on its
-# anthropic-version marker). Only here is an Anthropic credential
-# Anthropic's marker: on a path nobody claims it still attributes nothing.
-ANTHROPIC_SHARED_PATHS: tuple[str, ...] = ("/v1/models", "/v1/files", "/v1/batches")
+# Only Models and Files share paths. Anthropic batches use /v1/messages/batches.
+ANTHROPIC_SHARED_PATHS: tuple[str, ...] = ("/v1/models", "/v1/files")
 
 _ANTHROPIC_KEY_PREFIX = "sk-ant-"
 _CREDENTIAL_HEADERS = frozenset({"x-api-key", "authorization"})
@@ -142,23 +138,22 @@ def google_key_in_query(query: str) -> bool:
     )
 
 
-def anthropic_credential(headers: "Mapping[str, str] | None") -> bool:
-    """Whether the request carries an Anthropic credential: a value that
-    starts ``sk-ant-`` in ``x-api-key`` or as the ``Authorization`` Bearer
-    token (an API key, or a Claude OAuth token). Judged by the value, never
-    by a header's presence: ``anthropic-version`` and ``anthropic-beta`` are
-    no credential (Anthropic's SDKs for Vertex and Bedrock send them to
-    Google's and AWS's paths). Every entry is read: a repeated header is
-    several, and an intermediary may fold them into one comma list."""
+def _credential_kinds(headers: Mapping[str, str] | None) -> set[str]:
+    """Read every repeated or comma-folded entry. Retain no credential values."""
+    kinds: set[str] = set()
     for name, value in (headers or {}).items():
         if name.lower() not in _CREDENTIAL_HEADERS:
             continue
         for item in value.split(","):
             words = item.split(None, 1)
             token = words[1] if len(words) == 2 and words[0].lower() == "bearer" else item.strip()
-            if token.startswith(_ANTHROPIC_KEY_PREFIX):
-                return True
-    return False
+            kinds.add("anthropic" if token.startswith(_ANTHROPIC_KEY_PREFIX) else "other")
+    return kinds
+
+
+def anthropic_credential(headers: Mapping[str, str] | None) -> bool:
+    """Whether x-api-key or Authorization carries an Anthropic key or OAuth token."""
+    return "anthropic" in _credential_kinds(headers)
 
 
 def provider_markers(
@@ -212,35 +207,53 @@ def _addressed_to(path: str, headers: "Mapping[str, str] | None", query: str) ->
     return None
 
 
-def _credential_conflict(provider: str | None, headers: "Mapping[str, str] | None") -> bool:
-    """An Anthropic credential on a request addressed to another provider.
-    A custom upstream is addressed by name and takes any key."""
-    return (
-        provider is not None
-        and provider != "anthropic"
-        and not provider.startswith("custom:")
-        and anthropic_credential(headers)
-    )
+def credential_conflict(
+    provider: str | None, headers: Mapping[str, str] | None, query: str = "", path: str = ""
+) -> str | None:
+    """A value-free refusal reason for both recognized and pass-through routes."""
+    if provider is None or provider.startswith("custom:"):
+        return None
+    kinds = _credential_kinds(headers)
+    if "anthropic" not in kinds:
+        return None
+    # Even an anthropic-version header cannot make an OpenAI-only endpoint
+    # safe to forward verbatim. The two providers use different batch APIs.
+    if provider == "anthropic" and any(
+        under(path, prefix) for prefix in OPENAI_PREFIXES if prefix not in ANTHROPIC_SHARED_PATHS
+    ):
+        provider = "openai"
+    if provider != "anthropic":
+        return (
+            f"it carries an Anthropic credential on a request for the {provider} API, and an"
+            " Anthropic credential is not attributed to another provider"
+        )
+    if "other" in kinds or provider_markers(headers, query) - {"anthropic"}:
+        return "it carries an Anthropic credential alongside another credential or provider marker"
+    return None
 
 
 def attribute(path: str, headers: "Mapping[str, str] | None", query: str = "") -> str | None:
     """The provider an unrecognized request is addressed to, or None when it
     cannot be attributed positively (see the module docstring)."""
     provider = _addressed_to(path, headers, query)
-    return None if _credential_conflict(provider, headers) else provider
+    return None if credential_conflict(provider, headers, query, path) else provider
 
 
 def unattributed_reason(
-    headers: "Mapping[str, str] | None", query: str = "", path: str = ""
+    headers: Mapping[str, str] | None,
+    query: str = "",
+    path: str = "",
+    *,
+    matched: str | None = None,
 ) -> str:
     """Why ``attribute`` found no provider, naming marker and credential KINDS
     only — never a value."""
-    provider = _addressed_to(path, headers, query)
-    if _credential_conflict(provider, headers):
-        return (
-            f"it carries an Anthropic credential on a request for the {provider} API, and an"
-            " Anthropic credential is not attributed to another provider"
-        )
+    # A matched endpoint can belong to another API inside a shared
+    # prefix (e.g. Gemini's /v1/models/{model}:generateContent).
+    provider = matched or _addressed_to(path, headers, query)
+    conflict = credential_conflict(provider, headers, query, path)
+    if conflict:
+        return conflict
     markers = provider_markers(headers, query, path)
     if len(markers) > 1:
         return f"it carries markers of more than one provider ({', '.join(sorted(markers))})"
@@ -254,6 +267,7 @@ __all__ = [
     "PATH_FAMILIES",
     "anthropic_credential",
     "attribute",
+    "credential_conflict",
     "google_key_in_query",
     "path_family",
     "provider_markers",

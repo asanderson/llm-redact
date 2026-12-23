@@ -120,12 +120,12 @@ def test_every_entry_of_a_repeated_header_is_read() -> None:
         assert len(headers.items()) == 2
         assert anthropic_credential(headers)
         assert attribute("/v1/moderations", headers) is None  # OpenAI's path: refused
-        assert attribute("/v1/models", headers) == "anthropic"  # the credential decides
+        assert attribute("/v1/models", headers) is None  # two different credentials
 
 
 def test_the_credential_is_a_marker_only_on_the_paths_openai_shares() -> None:
     key = {"x-api-key": ANTHROPIC_KEY}
-    assert ANTHROPIC_SHARED_PATHS == ("/v1/models", "/v1/files", "/v1/batches")
+    assert ANTHROPIC_SHARED_PATHS == ("/v1/models", "/v1/files")
     for shared in ANTHROPIC_SHARED_PATHS:
         for path in (shared, shared + "/x", shared + "/x/y"):
             assert provider_markers(key, "", path) == {"anthropic"}, path
@@ -245,9 +245,6 @@ _SHARED_ROUTES = [
     "/v1/files",
     "/v1/files/f",
     "/v1/files/f/content",
-    "/v1/batches",
-    "/v1/batches/b",
-    "/v1/batches/b/cancel",
 ]
 
 

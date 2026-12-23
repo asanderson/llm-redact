@@ -23,23 +23,17 @@ and tags `vX.Y.Z`.
   `api.openai.com` by default, because OpenAI's adapter recognized them.
   An Anthropic credential (a value starting `sk-ant-` in `x-api-key` or as the Bearer token, read
   in every entry of a repeated or comma-folded header) is now never attributed to another provider.
-  On those three shared paths it makes the request Anthropic's: the Anthropic adapter recognizes
-  `/v1/models` and `/v1/files…`, keeping upload scanning and download restoration. A request that
-  carries it and names another provider — by its path family (`/api/…`, `/v1beta/…`,
-  `/v1/projects/…`, `/openai/…`, `/model/…`, `/v2/…`), by that provider's markers (a Google key, an
-  `openai-*` header, …) or as an OpenAI path or key — is a recorded local 404 (`unattributed`)
-  naming the kind of conflict and no value. Claude Code 2.1.353, signed in with an OAuth login, was seen
-  sending `/api/hello`, `/api/oauth/…`, `/api/claude_cli/…`, `/api/claude_code/…` and
-  `/api/event_logging/…` with the token: those calls now get that 404 (before: the Ollama upstream,
-  or a 502 with Ollama disabled).
-  Unchanged: a `/custom/NAME/…` upstream, addressed by name, takes any key; `anthropic-version`
-  and `anthropic-beta` alone are no credential (Anthropic's SDKs for Vertex and Bedrock send them
-  to Google's and AWS's paths); express-mode Vertex keeps its Google key; a request without an
-  Anthropic credential is attributed exactly as before. Not covered: a route an adapter recognizes
-  (`POST /api/chat`, `/v1/chat/completions`, …) and a realtime WebSocket upgrade still go to their
-  provider's upstream with a stray `sk-ant-` header (docs/threat-model.md); setting `enabled =
-  false` for the providers you do not use closes that. Affected: every release since 1.0.0, with
-  other providers enabled (the default), for a client that sends an Anthropic key or OAuth token;
+  It selects Anthropic on `/v1/models` and `/v1/files`, preserving upload scanning
+  and download restoration. The proxy refuses conflicting credentials, including
+  a second gateway token, or a request to a different built-in provider. This
+  covers pass-through, matched routes such as `POST /api/chat`, and realtime
+  upgrades. HTTP returns a recorded 404 and WebSockets close with code 1008.
+  Claude Code's authenticated `HEAD /api/hello` probe now gets that 404 even
+  when Ollama is disabled. Use `/v1/messages/batches` for Anthropic batches.
+  Explicit `/custom/NAME/…` destinations still accept any key. Requests without
+  an Anthropic credential retain their previous routing.
+  Affected releases start at 1.0.0 with other providers enabled (the default).
+  For clients that send an Anthropic key or OAuth token, releases
   before 1.9.0 `GET /v1/models…` also went to the OpenAI upstream with `anthropic-version` set.
 - **On Windows, `llm-redact run -- <tool>` still looked for the tool in folders that move with the
   working directory.** 1.13.1 stopped searching the current directory and skips relative PATH

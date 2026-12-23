@@ -40,18 +40,18 @@ serves its OpenAI-compatible API without `/v1` is a
 
 ## "is not an API path llm-redact can attribute to a provider" (HTTP 404)
 
-If the message says the request **carries an Anthropic credential**, the client
-sent an `sk-ant-…` API key or OAuth token (in `x-api-key` or an
-`Authorization: Bearer` header) on a request for another provider's API, and
-an Anthropic credential is not attributed to another provider, so nothing was
-sent. (A route an adapter recognizes, such as `POST /api/chat`, is not attribution;
-[threat-model.md](threat-model.md) says what that leaves open.) `/api/…` is Ollama's path family and also Anthropic's own first-party API
-(`/api/hello`, `/api/oauth/…`): such a call from an Anthropic client gets this
-404 instead of reaching Ollama. Check the client's environment for a stray key
-(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) beside another provider's
-settings, and use `/custom/NAME/…` for an Anthropic-compatible gateway you
-configured; Anthropic's own `/v1/messages`, `/v1/models` and `/v1/files` calls
-go to Anthropic.
+If the message says the request **carries an Anthropic credential**, check
+`x-api-key` and `Authorization` for an `sk-ant-` key or OAuth token. Remove
+any second provider's credentials and check the base URL. Even a gateway
+token beside an Anthropic API key can trigger this refusal. Send only the
+credential the intended API needs. Keep Anthropic Messages traffic on
+`/v1/messages`. The `/custom/NAME/…` adapters expect OpenAI-compatible
+requests and can pass an unrecognized Messages request through unredacted.
+
+Claude Code probes such as `HEAD /api/hello` with an Anthropic token get
+this 404 because `/api` also serves Ollama. The proxy sends nothing upstream.
+Use `/v1/messages/batches` for Anthropic batch requests. Conflicting realtime
+upgrades close with code 1008. See [threat-model.md](threat-model.md).
 
 Otherwise the request matched no route and nothing names its provider: no path
 family (`/v1beta/…` is Gemini's, `/api/…` Ollama's, …) and no header only

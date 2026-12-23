@@ -90,19 +90,18 @@ an upstream redirect that a following client would answer by re-sending
 a redacted request's unredacted original to the `Location` — it answers
 502.
 
-An Anthropic API key or OAuth token (a value starting `sk-ant-` in `x-api-key`
-or as the `Authorization: Bearer` token) is never attributed to another
-provider's upstream. `/api/…` is Ollama's path family and also Anthropic's own
-first-party API (`/api/oauth/…`, `/api/claude_cli/…`, `/api/hello`), and
-`/v1/models`, `/v1/files…` and `/v1/batches…` are paths OpenAI and Anthropic
-share. With the credential those three are Anthropic's; a request that carries
-it and names another provider (by its path family, by markers such as a Google
-key or an `openai-*` header, or as an OpenAI path or key) is a recorded local
-404 that names the kind of conflict and nothing else, and nothing is forwarded.
-`/custom/NAME/…` is addressed by name and takes any key. A route an adapter
-recognizes (`/api/chat`, `/v1/chat/completions`, …) and a realtime WebSocket
-upgrade go to their provider's upstream as configured, so set `enabled =
-false` for the providers you do not use ([threat-model.md](threat-model.md)).
+The proxy recognizes Anthropic API keys and OAuth tokens by the `sk-ant-`
+prefix in `x-api-key` or `Authorization`. On `/v1/models` and `/v1/files` the
+credential selects Anthropic even without `anthropic-version`. Anthropic
+batches use `/v1/messages/batches`.
+
+With this credential, a request for another built-in provider gets a local
+404. This includes Claude Code probes such as `HEAD /api/hello` because
+`/api` also serves Ollama. A conflicting second credential or provider
+marker also stops the request. A realtime WebSocket closes with code 1008
+before the proxy connects upstream. A named `/custom/NAME/…` destination
+accepts any key, so check its configured URL before using it.
+See [threat-model.md](threat-model.md) for the limits.
 
 ### Claude Code: check that it is routed
 

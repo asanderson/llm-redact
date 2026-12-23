@@ -139,6 +139,25 @@ and tags `vX.Y.Z`.
   folder made private, counts as its owner. It used to WARN that it could not check anything,
   since POSIX mode bits are synthetic there. A private file says whether its list is protected
   or inherited from its folder.
+- **On Windows, `llm-redact service install` prints the PowerShell for a Task Scheduler logon task
+  instead of a `schtasks /Create` line.** The line it printed started `python.exe` in a console
+  window that closing ended, under Task Scheduler's default 72-hour limit and with no restart
+  policy. The recipe starts `pythonw.exe` (no console window; `serve` then logs to
+  `%LOCALAPPDATA%\llm-redact\logs\proxy.log` by itself) at your logon, in your interactive
+  session (where `llm-redact reload` reaches it), with no time limit, and starts it again every
+  minute, up to 99 times, when it fails. It sets `$pythonw` to the `pythonw.exe` beside the
+  interpreter that ran the command. The recipe was checked in PowerShell 7 and Windows
+  PowerShell 5.1 (its cmdlets and arguments; the task itself was not registered in testing).
+  The notes it prints say what to know before running it: two processes appear under a virtual
+  environment, stop a foreground `serve` first (a taken port exits with status 3),
+  `Stop-ScheduledTask` is a hard stop, `-Force` replaces a task of that name, and Access is
+  denied means running it again from an elevated shell. It still registers nothing and exits 2;
+  `uninstall` and `status` print the same. docs/deployment.md carries the recipe ("Windows:
+  start at logon").
+- **`doctor` and the user guide name `llm-redact reload` as the way to reload a running proxy on
+  Windows**, where they said to restart it or use the llm-redact-pro editor. On Windows, `init`'s
+  next steps no longer print a garbled "or: the [Environment] line(s) above keep them … and use
+  serve:" and no longer say `service install` runs the proxy at login with launchd or systemd.
 
 ### Fixed
 - In WSL, `llm-redact run` now replaces an entry `WSLENV` already holds for a variable it exports
@@ -182,6 +201,26 @@ and tags `vX.Y.Z`.
   as the other side names it (a drive letter or UNC path inside WSL, `/mnt/c/...` on native
   Windows) gets a hint naming `wslpath` and `models pull --as`. The NER bench's `--dump-errors`
   file is private on Windows too.
+- Documentation that was stale for native Windows 11 and for Claude Code. The README (PyPI's long
+  description), CONTRIBUTING, the coding standards and the Open WebUI guide no longer call Windows
+  unsupported or say that serving the proxy natively on Windows is: native Windows 11 and WSL 2
+  are supported, with the Free tier and the agent plugins in scope. The quickstart gives the
+  Windows config path (`%LOCALAPPDATA%\llm-redact\config.toml`) and PowerShell lines beside its
+  bash ones; the troubleshooting guide has rows keyed by the Windows messages (a port that cannot
+  be bound, a vault that cannot be kept private, a file another program holds, doctor's access
+  control list FAILs, `llm-redact reload` failing); the decision record says that registering the
+  logon task from generated XML is not implemented. Claude Code's routing is described as it is:
+  a `settings.json` `env` entry for `ANTHROPIC_BASE_URL` beats the shell's variable and
+  `llm-redact run`, `HTTP_PROXY`/`HTTPS_PROXY` need `NO_PROXY=127.0.0.1,localhost`, and the
+  desktop app's Code tab cannot be redirected this way (docs/providers.md); the plugin guide no
+  longer says the base URL is read once at launch. The README counts eleven plugin commands, not
+  twelve. The Windows wheelhouse and the `[perf]` extra's Windows marker are described as the
+  releases after 1.13.1 have them: 1.13.1 has no wheelhouse, and its `[perf]` fails to build on
+  Windows. `config.example.toml` carries its allowlist entry as a comment, since the default is
+  an empty list. `scripts/dogfood_claude.py` asked the Free core for per-conversation sessions,
+  which it refuses at startup: it now asks only where llm-redact-pro is importable, serves one
+  shared session otherwise, says it skipped the compaction checks, and shows the proxy's own
+  output when it stops early.
 
 ## [1.13.1] - 2026-11-26
 

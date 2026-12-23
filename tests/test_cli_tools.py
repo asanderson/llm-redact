@@ -101,7 +101,7 @@ def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.mark.skipif(
     sys.platform == "win32",
-    reason="service units are launchd/systemd; win32 prints schtasks guidance (its own test below)",
+    reason="service units are launchd/systemd; win32 prints the logon task recipe (tests below)",
 )
 def test_service_print_only_changes_nothing(
     fake_home: Path, capsys: pytest.CaptureFixture[str]
@@ -115,7 +115,7 @@ def test_service_print_only_changes_nothing(
 
 @pytest.mark.skipif(
     sys.platform == "win32",
-    reason="service units are launchd/systemd; win32 prints schtasks guidance (its own test below)",
+    reason="service units are launchd/systemd; win32 prints the logon task recipe (tests below)",
 )
 def test_service_install_uninstall_roundtrip(
     fake_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -271,16 +271,122 @@ def test_powershell_completes_commands_and_their_flags(shell: str, tmp_path: Pat
     assert completions("llm-redact completions ") == ["bash", "fish", "powershell", "zsh"]
 
 
-def test_service_windows_prints_schtasks_guidance(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+# The recipe the Windows logon task is registered with, verbatim as it was tested in PowerShell 7
+# and Windows PowerShell 5.1: every line parsed and its cmdlets built the objects, with no task
+# registered. {pythonw} is the one line that varies with the machine.
+_WINDOWS_RECIPE = r"""$me      = "$env:USERDOMAIN\$env:USERNAME"
+$pythonw = {pythonw}
+$action    = New-ScheduledTaskAction -Execute $pythonw -Argument '-P -m llm_redact serve' -WorkingDirectory (Split-Path $pythonw)
+$trigger   = New-ScheduledTaskTrigger -AtLogOn -User $me
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'llm-redact' -Description 'llm-redact local privacy proxy' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force"""  # noqa: E501 — the tested recipe, verbatim
+
+
+def _windows_recipe(pythonw: str) -> str:
+    return _WINDOWS_RECIPE.replace("{pythonw}", pythonw)
+
+
+def _on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executable: str, *, pythonw: bool = True
+) -> Path:
+    """Run as the interpreter at ``tmp_path/executable`` on Windows (with the
+    ``pythonw.exe`` beside it, unless told not), whose files live in
+    ``tmp_path/local``: nothing may be started, registered or written."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    interpreter = tmp_path / executable
+    interpreter.parent.mkdir(parents=True, exist_ok=True)
+    interpreter.touch()
+    if pythonw:
+        interpreter.with_name("pythonw.exe").touch()
+    monkeypatch.setattr(sys, "executable", str(interpreter))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail("service install on Windows ran a program")
+
+    monkeypatch.setattr(service_cli.subprocess, "run", refuse)
+    monkeypatch.setattr(service_cli, "_run", refuse)
+    return interpreter
+
+
+def test_service_windows_prints_the_logon_task_recipe_and_registers_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import sys as _sys
-
-    from llm_redact.service_cli import run_service
-
-    monkeypatch.setattr(_sys, "platform", "win32")
+    interpreter = _on_windows(tmp_path, monkeypatch, "venv/Scripts/python.exe")
+    before = sorted(tmp_path.rglob("*"))
     args = argparse.Namespace(service_command="install", print_only=False)
-    assert run_service(args) == 2  # nothing is written — guidance only
+    assert service_cli.run_service(args) == 2  # nothing is written or registered: guidance only
     out = capsys.readouterr().out
-    assert "schtasks /Create" in out and "schtasks /Delete" in out
+    # The tested recipe, with $pythonw the pythonw.exe beside the interpreter.
+    pythonw = interpreter.with_name("pythonw.exe")
+    recipe = _windows_recipe(f"'{pythonw}'")
+    assert "\n".join(f"  {line}" for line in recipe.splitlines()) in out
+    assert "schtasks" not in out
     assert "launchd" in out and "systemd" in out
+    # What to know before pasting it, and how to start, stop and remove the task.
+    log = tmp_path / "local" / "llm-redact" / "logs" / "proxy.log"
+    assert f"serve logs by itself to {log} (leave --log-file off)" in out
+    assert "so two processes appear" in out
+    assert "Keep the task Interactive: `llm-redact reload` reaches only a proxy started" in out
+    assert "with its port taken, the task's serve exits with status 3 (on the default" in out
+    assert "Stop-ScheduledTask is a hard stop: the vault stays safe" in out
+    assert "-Force replaces a task already named 'llm-redact'" in out
+    assert "Access is denied, run it again from an elevated PowerShell" in out
+    assert "Start-ScheduledTask -TaskName 'llm-redact'" in out
+    assert "Unregister-ScheduledTask -TaskName 'llm-redact' -Confirm:$false" in out
+    assert "No pythonw.exe" not in out
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize("command", ["install", "uninstall", "status"])
+@pytest.mark.parametrize("print_only", [False, True])
+def test_service_windows_says_the_same_for_every_subcommand(
+    command: str,
+    print_only: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _on_windows(tmp_path, monkeypatch, "python.exe")
+    args = argparse.Namespace(service_command=command, print_only=print_only)
+    assert service_cli.run_service(args) == 2
+    assert "Register-ScheduledTask -TaskName 'llm-redact'" in capsys.readouterr().out
+
+
+def test_service_windows_quotes_a_path_for_powershell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # In a PowerShell single-quoted string an apostrophe is written twice.
+    interpreter = _on_windows(tmp_path, monkeypatch, "O'Brien/Scripts/python.exe")
+    assert service_cli.run_service(_service_args("install")) == 2
+    shown = str(interpreter.with_name("pythonw.exe")).replace("'", "''")
+    assert f"  $pythonw = '{shown}'\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("executable", ["Scripts/python.exe", ""])
+def test_service_windows_without_a_pythonw_says_to_set_one(
+    executable: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # No pythonw.exe beside the interpreter (or no interpreter path at all):
+    # the recipe keeps its placeholder and says it must be replaced.
+    _on_windows(tmp_path, monkeypatch, executable or "x/python.exe", pythonw=False)
+    if not executable:
+        monkeypatch.setattr(sys, "executable", "")
+    assert service_cli.run_service(_service_args("install")) == 2
+    out = capsys.readouterr().out
+    assert f"  $pythonw = '{service_cli.PYTHONW_PLACEHOLDER}'\n" in out
+    where = "this Python" if not executable else str(tmp_path / executable)
+    assert f"No pythonw.exe lies beside {where}: before you run it, set $pythonw" in out
+
+
+def test_the_windows_recipe_is_the_tested_one() -> None:
+    from llm_redact.shell_syntax import powershell_quote
+
+    placeholder = powershell_quote(service_cli.PYTHONW_PLACEHOLDER)
+    assert placeholder == "'<path to the tool venv pythonw.exe>'"
+    assert "\n".join(service_cli.windows_task_lines(placeholder)) == _windows_recipe(placeholder)

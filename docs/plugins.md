@@ -254,7 +254,7 @@ states ITS truth rather than a generic reassurance:
 
 | Tool | Routing check | How protection actually starts |
 |---|---|---|
-| Claude Code | `ANTHROPIC_BASE_URL` points at the proxy | Relaunch via `llm-redact run -- claude` (the base URL is read once at launch — `/reload-plugins` reloads the plugin, not the routing) |
+| Claude Code | `ANTHROPIC_BASE_URL` points at the proxy | Relaunch via `llm-redact run -- claude` from a fresh terminal. A shell variable reaches only a Claude Code started after it, and a `settings.json` `env` entry for the same variable overrides it (a running session reads such an edit on its next request); `/reload-plugins` reloads the plugin, not the routing. The desktop app's Code tab cannot be redirected this way: [providers.md](providers.md#claude-code-check-that-it-is-routed) |
 | Codex | `OPENAI_BASE_URL` points at the proxy's `/v1` | Launch via `llm-redact run -- codex` |
 | OpenCode | `OPENAI_BASE_URL` points at the proxy's `/v1` | Launch via `llm-redact run -- opencode` |
 | Cursor | Custom-API-key mode with the base-URL override in Cursor's settings | Cursor routes AI traffic through its own backend by default — unless you confirm the custom-API-key setup, the guard says plainly that Cursor's conversation traffic is NOT protected |

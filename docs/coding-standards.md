@@ -41,7 +41,9 @@ These four (`ruff check`, `ruff format --check`, `pytest`, `mypy`) plus
   clever abstraction. Vendored cryptographic primitives (Ed25519, Keccak-256)
   are pinned to their specifications' own test vectors — correctness rests on
   the published vectors, never on self-consistency.
-- Target **Python 3.11+**, Linux and macOS. Windows is unsupported by design.
+- Target **Python 3.11+** on Linux, macOS and Windows 11 (native; WSL 2 counts
+  as Linux). The supported Windows scope is the Free tier plus the agent
+  plugins, and the next rules are what keeps the code running there.
 - **Name the encoding of every text read and write** (UTF-8 unless the format
   says otherwise) and the `newline` of every text write (`"\n"`), or work in
   bytes: the default is the platform's code page and line ends (cp1252 and

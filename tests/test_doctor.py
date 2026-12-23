@@ -608,7 +608,14 @@ def test_windows_platform_note_and_no_false_perm_fails(
     assert run_doctor(_args(config_file)) == 0
     out = capsys.readouterr().out
     assert "NTFS" in out
-    assert "config editor" in out and "SIGHUP" in out
+    # The platform note: the supported scope, and how a running proxy reloads
+    # where there is no SIGHUP (winreload.py), not "restart or the editor".
+    assert "supported scope is the Free tier + agent plugins" in out
+    assert (
+        "SIGHUP is unavailable" in out and "reload a running proxy with `llm-redact reload`" in out
+    )
+    assert "config editor" not in out
+    assert "`llm-redact service install` prints the PowerShell for one and registers nothing" in out
     # The POSIX mode FAIL never fired — assert on its signature, not the bare
     # "666" (a random free port can also contain those digits and flake this).
     assert "group/world accessible" not in out

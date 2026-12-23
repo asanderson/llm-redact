@@ -188,5 +188,10 @@ def run_init(args: argparse.Namespace) -> int:
     print('  llm-redact preview --text "mail me at a@corp.example"  # see redaction work')
     if encryption == "fernet":
         print(f"  llm-redact vault gen-key         # then {set_word()} LLM_REDACT_VAULT_KEY")
-    print("  llm-redact service install       # run at login (launchd/systemd)")
+    if sys.platform == "win32":
+        # `service install` registers nothing on Windows: it prints the
+        # PowerShell for a Task Scheduler logon task.
+        print("  llm-redact service install       # at logon: prints the PowerShell for a task")
+    else:
+        print("  llm-redact service install       # run at login (launchd/systemd)")
     return 0

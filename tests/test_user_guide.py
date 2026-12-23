@@ -43,6 +43,18 @@ def test_guide_covers_every_plugin_command() -> None:
         assert f"**{command.name}**" in guide, f"guide is missing the {command.name} command"
 
 
+def test_guide_names_what_reloads_and_runs_at_login_on_windows() -> None:
+    # Windows has no SIGHUP, but it has `llm-redact reload` (winreload.py), and
+    # `service install` registers nothing there: it prints the PowerShell.
+    guide = " ".join(_package_text("user_guide.md").split())
+    assert "SIGHUP, or `llm-redact reload` on Windows" in guide
+    assert (
+        "SIGHUP on macOS/Linux, or `llm-redact reload` on Windows, where SIGHUP does not" in guide
+    )
+    assert "the editor and restarts are the reload paths" not in guide
+    assert "on Windows it registers nothing and prints the PowerShell for a Task Scheduler" in guide
+
+
 async def test_guide_endpoint_serves_html_with_hardening_headers() -> None:
     from llm_redact.config import Config
     from llm_redact.proxy import create_app

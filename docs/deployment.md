@@ -304,8 +304,10 @@ allowed_origins = ["https://chat.example.com", "http://localhost:3000"]
 ## Service management (native installs)
 
 `llm-redact service install` writes a per-user launchd (macOS) or systemd
-(Linux) unit; `service status` / `uninstall` manage it. Let the platform
-own restarts and log retention:
+(Linux) unit; `service status` / `uninstall` manage it. On Windows none of the
+three registers anything and each exits 2: `service install` prints the
+PowerShell for a Task Scheduler logon task ([below](#windows-start-at-logon)).
+Let the platform own restarts and log retention:
 
 - **systemd**: `journalctl -u llm-redact` owns retention. The generated unit
   ships a sandbox (`NoNewPrivileges`, `ProtectSystem=strict`, empty
@@ -313,6 +315,10 @@ own restarts and log retention:
   `ReadWritePaths` scoped to the XDG data dir so the vault/audit still write).
   Review it with `service install --print-only`; heavy NER extras (torch) may
   need the syscall filter loosened.
+- **Task Scheduler (Windows)**: the task's restart settings own restarts, and
+  `serve`, which has no console under `pythonw.exe`, writes
+  `%LOCALAPPDATA%\llm-redact\logs\proxy.log` itself, rotating it as `[log] file`
+  does ([Windows: start at logon](#windows-start-at-logon)).
 - **containers**: cap the log driver (`--log-opt max-size=10m --log-opt
   max-file=3`), since the proxy does not rotate what it writes to stderr
   (`[log] file` writes a file it rotates itself).
@@ -388,6 +394,57 @@ edits the file, gates on `serve --check`, reloads via SIGHUP, waits for
 that reload to apply (`config_reload`), and reads back the coverage
 posture — and `/llm-redact:doctor` runs the same read-only preflight as
 the CLI ([plugins.md](plugins.md)).
+
+### Windows: start at logon
+
+`llm-redact service install` prints this PowerShell, with `$pythonw` set to the
+`pythonw.exe` beside the interpreter that ran it (a `uv tool install`
+environment's own), and registers nothing: it is yours to run, in PowerShell 7
+or Windows PowerShell 5.1. The task starts `pythonw.exe`, which has no console
+window, at your logon, with no time limit (Task Scheduler's default ends a task
+after 72 hours), and starts it again every minute, up to 99 times, when it
+fails. `-P` keeps the working folder off `sys.path`.
+
+```powershell
+$me      = "$env:USERDOMAIN\$env:USERNAME"
+$pythonw = '<path to the tool venv pythonw.exe>'
+$action    = New-ScheduledTaskAction -Execute $pythonw -Argument '-P -m llm_redact serve' -WorkingDirectory (Split-Path $pythonw)
+$trigger   = New-ScheduledTaskTrigger -AtLogOn -User $me
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'llm-redact' -Description 'llm-redact local privacy proxy' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+```
+
+- **Logs.** `pythonw.exe` has no console, so `serve` logs by itself to
+  `%LOCALAPPDATA%\llm-redact\logs\proxy.log` (leave `--log-file` off). A start
+  that fails, a config or vault error included, is logged there as
+  `serve did not start: …`.
+- **Two processes.** A virtual environment's `pythonw.exe` starts the base
+  interpreter's `pythonw.exe`, so two processes appear.
+- **Interactive.** `-LogonType Interactive` runs it in your logon session, and
+  `llm-redact reload` reaches only a proxy started in the same logon session
+  (it sets an event of that session).
+- **One proxy per port.** Stop an `llm-redact serve` running in a terminal
+  first: with its port taken, the task's `serve` exits with status 3 (on the
+  default 127.0.0.1 bind) and the restart settings try again every minute.
+- **Stopping.** `Stop-ScheduledTask -TaskName 'llm-redact'` is a hard stop: the
+  vault stays safe (a SQLite vault commits with `synchronous=FULL`), but an
+  answer still streaming is cut.
+- **Options.** Add `--config PATH` or `--port N` to the `-Argument` string, with
+  double quotes around a path that has spaces: `-Argument '-P -m llm_redact serve
+  --config "C:\path with spaces\config.toml"'`. `-Force` replaces a task already
+  named `llm-redact`.
+- **Access is denied.** If `Register-ScheduledTask` says so, run it again from
+  an elevated PowerShell.
+- **What has been exercised.** The recipe's cmdlets parse and build their objects in
+  PowerShell 7 and in Windows PowerShell 5.1, and the command the task runs starts and
+  answers when started by hand. Registering the task, Task Scheduler's restart after a
+  failed start and `Stop-ScheduledTask` were not tried; report what you see.
+
+Afterwards, `Start-ScheduledTask -TaskName 'llm-redact'` starts it without
+logging off, `Get-ScheduledTaskInfo -TaskName 'llm-redact'` shows its last run
+and result, and `Unregister-ScheduledTask -TaskName 'llm-redact' -Confirm:$false`
+removes it.
 
 ### Reloads and open realtime connections
 
@@ -496,8 +553,9 @@ Where the files live under a hardened deployment:
 
 ## Offline installs (no container)
 
-On native Windows, take the wheelhouse each release attaches instead
-([air-gapped.md, "Native Windows: the release's wheelhouse"](air-gapped.md#native-windows-the-releases-wheelhouse)):
+On native Windows, take the wheelhouse each release after 1.13.1 attaches
+instead (1.13.1 and the releases before it have none;
+[air-gapped.md, "Native Windows: the release's wheelhouse"](air-gapped.md#native-windows-the-releases-wheelhouse)):
 built and installed with no index on Windows for Python 3.11 to 3.14, with
 the crypto, keyring, realtime and extract extras and no NER extra. In a WSL
 distribution, the Linux steps below apply ([air-gapped.md, "WSL"](air-gapped.md#wsl)).
@@ -645,7 +703,9 @@ sinks) and **OpenTelemetry** export (`[otel]`) are Pro features of the
 
 - **Event loop**: `pip install 'llm-redact-proxy[perf]'` adds uvloop;
   uvicorn picks it up automatically — no configuration. uvloop does not run
-  on Windows, so there the extra installs nothing and asyncio's loop runs.
+  on Windows, so from the release after 1.13.1 the extra installs nothing
+  there and asyncio's loop runs (1.13.1's `[perf]` fails to build on
+  Windows: leave it out).
 - **FIPS 140-3**: all cryptographic uses are FIPS-approved algorithm
   selections; run `llm-redact fips-check` on the host and see
   [fips.md](fips.md) for validated-host deployment.

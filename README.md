@@ -167,7 +167,7 @@ out-of-scope table — is written down in
 
 ## Plugins
 
-Twelve slash commands put the proxy's CLI workflows — status, preview,
+Eleven slash commands put the proxy's CLI workflows — status, preview,
 and a guarded config edit — inside Claude Code, Codex, OpenCode, and
 Cursor, so the proxy can be driven without leaving the tool:
 
@@ -196,8 +196,10 @@ install paths, and terminal screenshots are in
 
 ## Install
 
-Requires Python 3.11+ on Linux or macOS (both CI-tested; Windows is
-unsupported). The PyPI distribution is **`llm-redact-proxy`** (the
+Requires Python 3.11+ on Linux, macOS or Windows 11; CI runs the test suite
+on all three. On Windows 11 x64 (23H2 or later) the proxy runs natively or in
+WSL 2, with the Free tier and the agent plugins in scope; Windows 11 on ARM64
+is tested, best effort. The PyPI distribution is **`llm-redact-proxy`** (the
 bare name belongs to an unrelated project); the CLI it installs is
 `llm-redact`.
 
@@ -243,7 +245,9 @@ Then:
   interactive risk acceptance; headless setup additionally requires
   `--accept-encrypted-content-risk` (`--yes` alone cannot consent).
 - `llm-redact service install` — runs the proxy at login
-  (launchd/systemd user unit).
+  (launchd/systemd user unit). On Windows it registers nothing: it prints the
+  PowerShell for a Task Scheduler logon task, for you to run
+  ([docs/deployment.md](https://github.com/asanderson/llm-redact/blob/main/docs/deployment.md#windows-start-at-logon)).
 - `llm-redact plugin install claude|codex|opencode|cursor` — the
   status, preview, and config-edit workflows as **agent slash commands**
   (Claude Code can instead add this repo as a plugin marketplace:
@@ -262,7 +266,13 @@ llm-redact run -- claude -p "hello"         # env injected; ephemeral proxy if n
 Or run it long-lived (`llm-redact serve`, listens on `127.0.0.1:8787`)
 and point tools at it via their base-URL variables (`ANTHROPIC_BASE_URL`,
 `OPENAI_BASE_URL` — with `/v1`: `http://127.0.0.1:8787/v1` —,
-`GOOGLE_GEMINI_BASE_URL`, `OLLAMA_HOST`). From there:
+`GOOGLE_GEMINI_BASE_URL`, `OLLAMA_HOST`). For Claude Code, check that the
+variable is the one in effect: a `settings.json` `env` entry for it beats
+the shell's and `llm-redact run`'s, `HTTP_PROXY`/`HTTPS_PROXY` need
+`NO_PROXY=127.0.0.1,localhost`, and the desktop app's Code tab cannot be
+redirected this way
+([the caveats](https://github.com/asanderson/llm-redact/blob/main/docs/providers.md#claude-code-check-that-it-is-routed)).
+From there:
 
 - **Five-minute walkthrough** — install, init, run, verify, preflight:
   [docs/quickstart.md](https://github.com/asanderson/llm-redact/blob/main/docs/quickstart.md).
@@ -488,7 +498,9 @@ essentials:
   [docs/fips.md](https://github.com/asanderson/llm-redact/blob/main/docs/fips.md).
 - **Event loop**: `pip install 'llm-redact-proxy[perf]'` adds uvloop;
   uvicorn picks it up automatically — no configuration. uvloop does not run
-  on Windows, so there the extra installs nothing and asyncio's loop runs.
+  on Windows, so from the release after 1.13.1 the extra installs nothing
+  there and asyncio's loop runs (1.13.1's `[perf]` fails to build on Windows:
+  leave it out).
 
 Rule-based upstream routing, quota-aware fallback and monthly budgets
 are a Pro feature of llm-redact-pro; the core parses and validates
@@ -529,7 +541,10 @@ the package (see [docs/editions.md](https://github.com/asanderson/llm-redact/blo
   **real `claude` CLI** through a real proxy subprocess and asserts
   redaction, round trip, the on-disk vault mapping, and the
   history-compaction fail-safe with a per-run unique canary (needs a
-  logged-in CLI; costs well under a cent).
+  logged-in CLI; costs well under a cent). The compaction check needs
+  per-conversation sessions, which come with llm-redact-pro: without it the
+  script runs the other checks on the one shared session and says it skipped
+  that one.
 
 ## Trying it without touching a real API
 

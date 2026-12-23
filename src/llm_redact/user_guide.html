@@ -26,7 +26,7 @@
 <li><code>llm-redact init</code> — interactive setup: writes a starter config and prints the environment exports for your tools.</li>
 <li><code>llm-redact run -- claude</code> — run a tool through the proxy (reuses a running proxy, or starts an ephemeral one for the command's lifetime).</li>
 <li><code>llm-redact serve</code> — run the proxy in the foreground.</li>
-<li><code>llm-redact service install</code> — run it at login (launchd/systemd; on Windows this prints a Task Scheduler command to run yourself).</li>
+<li><code>llm-redact service install</code> — run it at login (launchd/systemd; on Windows it registers nothing and prints the PowerShell for a Task Scheduler logon task, for you to run).</li>
 <li><code>llm-redact doctor</code> — read-only diagnostics: config, extras, permissions, ports, and every coverage opt-out.</li>
 <li><code>llm-redact status</code> — the running proxy's counters and coverage posture (the JSON behind it is <code>GET /__llm-redact/status</code>; Prometheus metrics are at <code>/__llm-redact/metrics</code>).</li>
 <li><code>llm-redact preview</code> — run text through the configured detectors locally and see what would be redacted, warned on, or blocked.</li>
@@ -54,10 +54,10 @@
 <li>It always merges over <strong>file truth</strong> — environment-variable overrides are never baked into the file.</li>
 <li>Every submit is validated by a full parse AND a dry-run detector build before anything is written; a rejected edit changes nothing.</li>
 <li>The write is atomic, keeps one <code>.bak</code>, and hot-applies without a restart. Comments in the file are not preserved.</li>
-<li>Sections that cannot hot-apply (host/port, vault, audit, TLS, log, OTel, users, email) are shown read-only; change those in the file and restart (or send SIGHUP on macOS/Linux — on Windows, where SIGHUP does not exist, the editor and restarts are the reload paths).</li>
-<li>The routing sections (<code>[upstreams]</code>, <code>[routing]</code>, <code>[prices]</code>) are file-only: the editor preserves them untouched and refuses an edit that names them. Edit the file, run <code>llm-redact serve --check</code>, and send SIGHUP — they hot-apply without a restart.</li>
+<li>Sections that cannot hot-apply (host/port, vault, audit, TLS, log, OTel, users, email) are shown read-only; change those in the file and restart (a reload keeps their running values). A file edit to the other sections applies on a reload: SIGHUP on macOS/Linux, or <code>llm-redact reload</code> on Windows, where SIGHUP does not exist.</li>
+<li>The routing sections (<code>[upstreams]</code>, <code>[routing]</code>, <code>[prices]</code>) are file-only: the editor preserves them untouched and refuses an edit that names them. Edit the file, run <code>llm-redact serve --check</code>, and reload (SIGHUP, or <code>llm-redact reload</code> on Windows) — they hot-apply without a restart.</li>
 </ul>
-<p>The free-core equivalents: <code>llm-redact config show</code> prints the effective config; <code>llm-redact serve --check</code> runs the full startup build without binding a socket — the deploy gate; edit the file and send SIGHUP to apply; and the <strong>config-edit</strong> plugin command walks that same flow with guardrails.</p>
+<p>The free-core equivalents: <code>llm-redact config show</code> prints the effective config; <code>llm-redact serve --check</code> runs the full startup build without binding a socket — the deploy gate; edit the file and reload to apply (SIGHUP, or <code>llm-redact reload</code> on Windows); and the <strong>config-edit</strong> plugin command walks that same flow with guardrails.</p>
 <h2>Agent plugin commands</h2>
 <p><code>llm-redact plugin install claude|codex|opencode|cursor</code> installs slash commands into your agent tool (Claude Code repo checkouts can instead use <code>/plugin marketplace add asanderson/llm-redact</code>). Invocation forms: Claude Code and Cursor <code>/llm-redact-&lt;name&gt;</code>, Codex <code>/prompts:llm-redact-&lt;name&gt;</code>, OpenCode <code>/llm-redact-&lt;name&gt;</code>.</p>
 <ul>
@@ -65,7 +65,7 @@
 <li><strong>recent</strong> — the recent-requests table, summarized by the agent.</li>
 <li><strong>sessions</strong> — vault sessions and what pruning would remove.</li>
 <li><strong>config-show</strong> — the effective configuration as TOML.</li>
-<li><strong>config-edit</strong> — guided config-file editing with guardrails (validate with <code>serve --check</code> before a SIGHUP reload; only on your ask).</li>
+<li><strong>config-edit</strong> — guided config-file editing with guardrails (validate with <code>serve --check</code> before a reload; only on your ask).</li>
 <li><strong>preview</strong> — run text through the live detectors locally.</li>
 <li><strong>doctor</strong> — the diagnostics report, interpreted.</li>
 <li><strong>audit</strong> — audit log status, tamper-chain verification, and whether the zero-loss <code>required</code> mode is on.</li>

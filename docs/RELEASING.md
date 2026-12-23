@@ -94,7 +94,9 @@ and the commit the tag points to.
   `llm-redact-ner-image.cdx.json` (the `-ner` image's closure). The notes are
   auto-generated when the workflow creates the Release; a Release you
   published first keeps the notes you gave it. A fifth file follows when
-  `publish-wheelhouse` finishes: `llm-redact-X.Y.Z-wheelhouse-win_amd64.zip`,
+  `publish-wheelhouse` finishes (the first release made with it is the one
+  after 1.13.1; 1.13.1 and earlier Releases have none):
+  `llm-redact-X.Y.Z-wheelhouse-win_amd64.zip`,
   every locked wheel of the base install and the crypto, keyring, realtime
   and extract extras for x64 Windows and Python 3.11 to 3.14, with the
   release's wheel, `requirements.txt` and `SHA256SUMS`

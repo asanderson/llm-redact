@@ -1,11 +1,13 @@
-"""`llm-redact service`: run the proxy at login via launchd or systemd.
+"""`llm-redact service`: run the proxy at login via launchd or systemd (on Windows, a recipe).
 
 Opt-in convenience with no magic: install writes a user-level unit file,
 loads it, and prints every action plus its undo. --print-only emits the
 unit text without touching anything, for people who manage units by hand.
 macOS uses a LaunchAgent (not a daemon — the proxy belongs to the user's
-session); Linux uses a systemd user unit. Windows is unsupported, like the
-rest of the project.
+session); Linux uses a systemd user unit. Windows registers nothing:
+install prints the PowerShell that creates a per-user logon task in Task
+Scheduler, for the operator to run (docs/deployment.md, "Windows: start at
+logon"), and exits 2.
 """
 
 import argparse
@@ -18,6 +20,16 @@ from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 
 LAUNCHD_LABEL = "com.llm-redact"
+
+# The Windows logon task. It starts pythonw.exe (no console window) on the
+# interpreter that runs this command; -P keeps the working folder off
+# sys.path. The recipe was checked in PowerShell 7 and Windows PowerShell
+# 5.1 (its cmdlets and arguments; docs/deployment.md pins the same text).
+WINDOWS_TASK_NAME = "llm-redact"
+WINDOWS_TASK_DESCRIPTION = "llm-redact local privacy proxy"
+WINDOWS_TASK_ARGUMENT = "-P -m llm_redact serve"
+# What $pythonw shows when no pythonw.exe lies beside the interpreter.
+PYTHONW_PLACEHOLDER = "<path to the tool venv pythonw.exe>"
 
 
 def _reject_control_chars(command: list[str]) -> None:
@@ -131,23 +143,103 @@ def _run(command: list[str]) -> int:
     return subprocess.run(command, check=False).returncode
 
 
+def windows_task_lines(pythonw: str) -> list[str]:
+    """The PowerShell that registers the logon task: one for the signed-in
+    user, in their interactive session, started at logon with no time limit
+    (Task Scheduler's default is 72 hours) and started again every minute,
+    up to 99 times, while it fails. ``pythonw`` is the literal ``$pythonw``
+    is set to: single-quoted, as ``shell_syntax.powershell_quote`` writes it."""
+    return [
+        r'$me      = "$env:USERDOMAIN\$env:USERNAME"',
+        f"$pythonw = {pythonw}",
+        "$action    = New-ScheduledTaskAction -Execute $pythonw"
+        f" -Argument '{WINDOWS_TASK_ARGUMENT}' -WorkingDirectory (Split-Path $pythonw)",
+        "$trigger   = New-ScheduledTaskTrigger -AtLogOn -User $me",
+        "$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive"
+        " -RunLevel Limited",
+        "$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries"
+        " -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew"
+        " -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99"
+        " -RestartInterval (New-TimeSpan -Minutes 1)",
+        f"Register-ScheduledTask -TaskName '{WINDOWS_TASK_NAME}'"
+        f" -Description '{WINDOWS_TASK_DESCRIPTION}' -Action $action -Trigger $trigger"
+        " -Principal $principal -Settings $settings -Force",
+    ]
+
+
+def _windows_pythonw() -> Path | None:
+    """The ``pythonw.exe`` beside the interpreter running this command (in a
+    virtual environment, the environment's own: what ``uv tool install``
+    makes), None when there is none."""
+    if not sys.executable:
+        return None
+    twin = Path(sys.executable).with_name("pythonw.exe")
+    return twin if twin.is_file() else None
+
+
+def _print_windows_guidance() -> None:
+    """What ``service install`` (and ``uninstall``, ``status``) say on
+    Windows. Guidance, not automation: writing Task Scheduler state on the
+    operator's machine deserves an explicit, visible command they run
+    themselves (the same never-uninvited stance as plugin install's proxy
+    step), so nothing is registered here. The PowerShell is ready to paste."""
+    from llm_redact.log import default_log_file
+    from llm_redact.shell_syntax import powershell_quote
+
+    pythonw = _windows_pythonw()
+    task = f"-TaskName '{WINDOWS_TASK_NAME}'"
+    print("service units cover macOS (launchd) and Linux (systemd); nothing is registered here.")
+    print("To start the proxy at logon, run this in PowerShell 7 or Windows PowerShell 5.1:")
+    print()
+    for line in windows_task_lines(powershell_quote(str(pythonw or PYTHONW_PLACEHOLDER))):
+        print(f"  {line}")
+    print()
+    if pythonw is None:
+        print(
+            f"No pythonw.exe lies beside {sys.executable or 'this Python'}: before you run"
+            " it, set $pythonw to your Python's pythonw.exe."
+        )
+        print()
+    print("Notes:")
+    print(
+        f"  - pythonw.exe has no console, so serve logs by itself to {default_log_file()}"
+        " (leave --log-file off)."
+    )
+    print(
+        "  - A virtual environment's pythonw.exe starts the base interpreter's pythonw.exe,"
+        " so two processes appear."
+    )
+    print(
+        "  - Keep the task Interactive: `llm-redact reload` reaches only a proxy started in the"
+        " same logon session."
+    )
+    print(
+        "  - Stop an `llm-redact serve` running in a terminal first: with its port taken, the"
+        " task's serve exits with status 3 (on the default 127.0.0.1 bind) and the task's"
+        " restart settings try again every minute."
+    )
+    print(
+        "  - Stop-ScheduledTask is a hard stop: the vault stays safe, but an answer still"
+        " streaming is cut."
+    )
+    print(f"  - -Force replaces a task already named '{WINDOWS_TASK_NAME}'.")
+    print(
+        "  - If Register-ScheduledTask says Access is denied, run it again from an elevated"
+        " PowerShell."
+    )
+    print()
+    print("Afterwards:")
+    print(f"  Start-ScheduledTask {task}                  # start it now, without logging off")
+    print(f"  Get-ScheduledTaskInfo {task}                # its last run and result")
+    print(f"  Stop-ScheduledTask {task}                   # a hard stop (see above)")
+    print(f"  Unregister-ScheduledTask {task} -Confirm:$false   # remove it again")
+    print("or simply run `llm-redact serve` in a terminal.")
+
+
 def run_service(args: argparse.Namespace) -> int:
     if sys.platform not in ("darwin", "linux"):
         if sys.platform == "win32":
-            # Guidance, not automation: writing Task Scheduler state on the
-            # operator's machine deserves an explicit, visible command they
-            # run themselves (the same never-uninvited stance as plugin
-            # install's proxy step). The printed command is ready to paste.
-            print("service units cover macOS (launchd) and Linux (systemd).")
-            print("On Windows, register a logon task yourself with Task Scheduler:")
-            print()
-            print(
-                '  schtasks /Create /TN "llm-redact" /SC ONLOGON'
-                f' /TR "{sys.executable} -m llm_redact serve"'
-            )
-            print()
-            print('  schtasks /Delete /TN "llm-redact" /F   # to remove it again')
-            print("or simply run `llm-redact serve` in a terminal (the Free-tier scope).")
+            _print_windows_guidance()
             return 2
         print(f"unsupported platform {sys.platform!r}: service units cover macOS and Linux")
         return 2

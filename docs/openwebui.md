@@ -26,7 +26,8 @@ the proxy; this does not enable the proxy's provider realtime APIs.
 
 Use Docker with Compose v2 and Linux containers (Linux or Docker Desktop
 on macOS; on Windows, run these commands in WSL with Docker Desktop
-integration). Native Windows Python serving is not supported. This
+integration). The recipe runs the proxy in a container; the proxy itself
+also runs natively on Windows 11, which this recipe does not cover. This
 particular Compose recipe is tested with Docker; the proxy's separate
 Podman support does not imply this recipe was tested with Podman Compose.
 No GPU or local Python install is needed for the frontend.

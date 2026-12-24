@@ -42,9 +42,11 @@ PROXY = "http://127.0.0.1:8787"
 ANTHROPIC = {"x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01"}
 OPENAI = {"authorization": f"Bearer {OPENAI_KEY}"}
 GOOGLE = {"x-goog-api-key": GOOGLE_KEY, "x-goog-api-client": "google-genai-sdk/1.0"}
-# Claude Code's own first-party calls (/api/oauth/…, /api/claude_cli/…,
-# /api/hello) and its gateway model discovery: an OAuth bearer or an API key
-# and an anthropic-beta header, and no anthropic-version.
+# Hand-written shapes, not recorded Claude Code requests: an OAuth bearer or an
+# API key plus an anthropic-beta header and no anthropic-version, sent to
+# Anthropic's first-party paths (/api/oauth/…, /api/claude_cli/…, /api/hello) or
+# to model discovery (GET /v1/models). Recorded Claude Code 2.1.353 runs
+# (`claude -p`, fake OAuth login) sent none of them to their base URL.
 CLAUDE_BEARER = {"authorization": f"Bearer {CLAUDE_OAUTH}", "anthropic-beta": "oauth-2025-04-20"}
 CLAUDE_KEY = {"x-api-key": ANTHROPIC_KEY, "anthropic-beta": "oauth-2025-04-20"}
 
@@ -146,10 +148,10 @@ TOOL_SHAPES: list[tuple[str, str, str, dict[str, str], Any, str, bool]] = [
     ),
     ("anthropic-sdk", "DELETE", "/v1/files/file_011", ANTHROPIC, None, "anthropic", False),
     ("anthropic-sdk", "GET", "/v1/skills", ANTHROPIC, None, "anthropic", False),
-    # An Anthropic credential and no anthropic-version (Claude Code's gateway
-    # model discovery, a hand-written client): the /v1 paths OpenAI shares
-    # with Anthropic are Anthropic's by the credential. They went to the
-    # OpenAI upstream, credential included.
+    # An Anthropic credential and no anthropic-version (a hand-written client,
+    # a model-discovery probe): the /v1 paths OpenAI shares with Anthropic are
+    # Anthropic's by the credential. They went to the OpenAI upstream,
+    # credential included.
     ("claude-gateway", "GET", "/v1/models", CLAUDE_BEARER, None, "anthropic", False),
     ("claude-gateway", "GET", "/v1/models/claude-x", CLAUDE_KEY, None, "anthropic", False),
     ("anthropic-key", "GET", "/v1/files", CLAUDE_KEY, None, "anthropic", False),
@@ -513,7 +515,7 @@ async def test_an_unattributable_request_is_a_recorded_local_404(
 # --- an Anthropic credential never follows attribution to another provider's upstream ------
 
 # (method, target, body, the provider the target addresses): routes no adapter
-# recognizes. The first eight are Claude Code's own first-party calls — /api/…
+# recognizes. The first eight are Anthropic's own first-party paths — /api/…
 # is Ollama's path family too, which once got them, the OAuth bearer and the
 # beta header with them; the rest are one route of each other family, and
 # an OpenAI resource (which attribution would otherwise hand to OpenAI).

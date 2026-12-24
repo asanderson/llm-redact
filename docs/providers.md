@@ -96,11 +96,12 @@ credential selects Anthropic even without `anthropic-version`. Anthropic
 batches use `/v1/messages/batches`.
 
 With this credential, a request for another built-in provider gets a local
-404. This includes Claude Code probes such as `HEAD /api/hello` because
-`/api` also serves Ollama. A conflicting second credential or provider
-marker also stops the request. A realtime WebSocket closes with code 1008
-before the proxy connects upstream. A named `/custom/NAME/…` destination
-accepts any key, so check its configured URL before using it.
+404. This includes Anthropic's own first-party paths such as `/api/oauth/…`
+and `/api/hello`, because `/api` also serves Ollama. A conflicting
+second credential or provider marker also stops the request. A realtime
+WebSocket closes with code 1008 before the proxy connects upstream. A named
+`/custom/NAME/…` destination accepts any key, so check its configured URL
+before using it.
 See [threat-model.md](threat-model.md) for the limits.
 
 ### Claude Code: check that it is routed
@@ -112,8 +113,9 @@ arrive: `/llm-redact:recent` in the session (or
 `http://127.0.0.1:8787/__llm-redact/recent`) lists each one. `llm-redact status`
 counts detections and local refusals, not requests, so a routed session with
 nothing to redact looks the same there as an unrouted one.
-What follows was observed in December 2026 with Claude Code 2.1.353 started from the
-Claude desktop app on Windows 11; check it again after an upgrade.
+What follows was observed in December 2026 with Claude Code 2.1.353 on Windows 11,
+started from the Claude desktop app unless a bullet says otherwise; check it again
+after an upgrade.
 
 - **settings.json beats the process environment.** In a CLI session, an `env`
   entry for `ANTHROPIC_BASE_URL` in your user settings, in a repo's
@@ -139,12 +141,18 @@ Claude desktop app on Windows 11; check it again after an upgrade.
   Claude Code sends even its plain-http call to a loopback base URL, with its
   credential and the unredacted body, to that proxy instead of llm-redact. Set
   `NO_PROXY`; it can go in the same settings.json `env` block.
-- **Its own first-party calls get a local 404.** A session signed in with a
-  subscription login also sends calls such as `HEAD /api/hello` and
-  `/api/oauth/…` to the base URL (seen in a recorded run of the same version).
-  The proxy answers them with a local 404 and forwards nothing, as described
-  above; `llm-redact status` counts them as `local refusals: unattributed×N`.
-  That is expected, not a sign that routing failed.
+- **What reached llm-redact in recorded runs.** In `claude -p` runs of 2.1.353
+  with a fake OAuth login, started directly rather than from the desktop app,
+  the only requests that arrived at the base URL were `POST /v1/messages` and
+  `POST /v1/messages/count_tokens`. Its telemetry
+  (`POST /api/event_logging/v2/batch`), a bootstrap fetch and its list of
+  claude.ai connectors (`/v1/mcp_servers`) were addressed to
+  `api.anthropic.com` itself, through `HTTPS_PROXY` when one is set, so none of
+  them appeared in `/recent`. Interactive sessions and other logins were not
+  recorded. A request to one of Anthropic's own first-party `/api/…` paths that
+  carries an `sk-ant-` key or token gets a local 404 and nothing is forwarded,
+  as the credential rule above says; `llm-redact status` counts those as
+  `local refusals: unattributed×N`.
 
 ## Azure OpenAI
 

@@ -259,12 +259,14 @@ own answer decides whether the page may read a response).
   extra prefix are recorded local 404s ([api-coverage.md](api-coverage.md#requests-no-route-matches)).
 - The proxy checks every `x-api-key` and `Authorization` entry for an Anthropic
   `sk-ant-` key or OAuth token, including repeated and comma-folded entries.
-  Claude Code 2.1.353 sent OAuth credentials to `/api/hello` and `/api/oauth/…`,
-  which share Ollama's path prefix. Those requests now stop locally. A credential
-  on `/v1/models` or `/v1/files` selects Anthropic. Another built-in provider,
-  a conflicting marker or a second non-Anthropic credential causes a recorded
-  HTTP 404 (`unattributed`) or WebSocket close 1008 before any upstream connection.
-  This applies to recognized routes and pass-through.
+  Anthropic's own first-party paths (`/api/hello`, `/api/oauth/…`) share Ollama's
+  path prefix, so a client that sent an OAuth credential to one of them through
+  the proxy had it forwarded to Ollama's upstream. Those requests now stop
+  locally. A credential on `/v1/models` or `/v1/files` selects Anthropic. A
+  request for another built-in provider, or one carrying a conflicting marker or
+  a second non-Anthropic credential, gets a recorded HTTP 404 (`unattributed`) or
+  WebSocket close 1008 before any upstream connection. This applies to
+  recognized routes and pass-through.
   The check cannot establish who owns a token. Other prefixes, headers, query
   parameters and WebSocket subprotocols are outside this credential check.
   Operators must trust the configured upstream URLs, including explicitly

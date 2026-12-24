@@ -48,8 +48,9 @@ credential the intended API needs. Keep Anthropic Messages traffic on
 `/v1/messages`. The `/custom/NAME/…` adapters expect OpenAI-compatible
 requests and can pass an unrecognized Messages request through unredacted.
 
-Claude Code probes such as `HEAD /api/hello` with an Anthropic token get
-this 404 because `/api` also serves Ollama. The proxy sends nothing upstream.
+A request to one of Anthropic's own first-party paths, such as `/api/hello`,
+with an Anthropic token gets this 404 because `/api` also serves Ollama. The
+proxy sends nothing upstream.
 Use `/v1/messages/batches` for Anthropic batch requests. Conflicting realtime
 upgrades close with code 1008. See [threat-model.md](threat-model.md).
 

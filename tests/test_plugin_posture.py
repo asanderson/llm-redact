@@ -29,7 +29,8 @@ def _run(tmp_path: Path, *, cli: bool, env: dict[str, str], args: tuple[str, ...
         stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     full_env = {
-        "PATH": f"{bindir}:/usr/bin:/bin",
+        # Git for Windows ships curl separately from its POSIX utilities.
+        "PATH": f"{bindir}:/usr/bin:/bin" + (":/mingw64/bin" if os.name == "nt" else ""),
         "HOME": str(tmp_path),
         "USERPROFILE": str(tmp_path),
         **env,

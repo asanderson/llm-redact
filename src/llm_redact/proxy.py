@@ -173,6 +173,7 @@ from llm_redact.providers.attribution import (
     CUSTOM_ROUTE_PREFIX,
     OPENAI_PREFIXES,
     attribute,
+    credential_conflict,
     path_family,
     unattributed_reason,
     under,
@@ -2854,6 +2855,8 @@ class ProxyState:
         a guessed provider (the old anthropic default sent an OpenAI key
         and prompt to api.anthropic.com)."""
         if adapter is not None and adapter.name in self.config.providers:
+            if credential_conflict(adapter.name, headers, query, path):
+                return None
             return adapter.name
         return attribute(path, headers, query)
 
@@ -5212,13 +5215,13 @@ def _method_override_refused(
 
 
 def _unattributed_refused(
-    state: ProxyState, request: Request, *, path: str, started: float
+    state: ProxyState, request: Request, *, path: str, started: float, matched: str | None
 ) -> JSONResponse:
     """No provider can be attributed (``providers.attribution.attribute``):
     a recorded local 404 — forwarding to a guessed provider would hand it
     another provider's credential and the client's unredacted content. The
     message names the path (never the query) and the marker KINDS."""
-    reason = unattributed_reason(request.headers, request.url.query)
+    reason = unattributed_reason(request.headers, request.url.query, path, matched=matched)
     state.record_request(
         session=state.config.vault.session,
         provider=None,
@@ -5843,7 +5846,9 @@ async def _handle(request: Request, upload: _UploadFate) -> Response:
                 state, misaddressed, request=request, path=path, started=started
             )
     if provider_name is None:
-        return _unattributed_refused(state, request, path=path, started=started)
+        return _unattributed_refused(
+            state, request, path=path, started=started, matched=adapter.name if adapter else None
+        )
     if provider_conf is None:
         # /custom/<name>/ with no [providers.custom.<name>] entry: there is
         # nowhere sane to forward, and guessing would leak.

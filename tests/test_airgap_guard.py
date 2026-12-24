@@ -283,7 +283,11 @@ def test_a_local_folder_loads_without_the_hub_or_a_connection(
         "models\\hf-x",
     ],
 )
-def test_a_missing_model_folder_names_models_pull(value: str, guard: Guard) -> None:
+def test_a_missing_model_folder_names_models_pull(
+    value: str, guard: Guard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # test_model_files covers the extra WSL drive-letter hint separately.
+    monkeypatch.setattr("llm_redact.platform_info.is_wsl", lambda: False)
     assert names_a_path(value)
     with pytest.raises(ConfigError) as caught:
         resolve_model(

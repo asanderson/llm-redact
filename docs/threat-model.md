@@ -257,6 +257,18 @@ own answer decides whether the page may read a response).
   client's unredacted content to another. An unattributable request, a
   recognized route missing its `/v1`, and a recognized route under an
   extra prefix are recorded local 404s ([api-coverage.md](api-coverage.md#requests-no-route-matches)).
+- The proxy checks every `x-api-key` and `Authorization` entry for an Anthropic
+  `sk-ant-` key or OAuth token, including repeated and comma-folded entries.
+  Claude Code 2.1.353 sent OAuth credentials to `/api/hello` and `/api/oauth/…`,
+  which share Ollama's path prefix. Those requests now stop locally. A credential
+  on `/v1/models` or `/v1/files` selects Anthropic. Another built-in provider,
+  a conflicting marker or a second non-Anthropic credential causes a recorded
+  HTTP 404 (`unattributed`) or WebSocket close 1008 before any upstream connection.
+  This applies to recognized routes and pass-through.
+  The check cannot establish who owns a token. Other prefixes, headers, query
+  parameters and WebSocket subprotocols are outside this credential check.
+  Operators must trust the configured upstream URLs, including explicitly
+  named `/custom/NAME/…` destinations, which accept any credential.
 - A credential the PROXY holds — its own cloud identity, or a routed
   upstream's operator key (or no key at all) — is lent only to routes the
   proxy recognizes: an unrecognized route under one is a recorded 403

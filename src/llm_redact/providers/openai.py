@@ -55,7 +55,7 @@ from llm_redact.jsonwalk import (
     transform_strings,
 )
 from llm_redact.placeholders import json_floors, may_carry_tokens, merge_floors, token_floors
-from llm_redact.providers.attribution import provider_markers
+from llm_redact.providers.attribution import anthropic_credential, provider_markers
 from llm_redact.providers.base import (
     SYSTEM_NOTE,
     InspectedUpload,
@@ -1237,19 +1237,19 @@ class OpenAIAdapter(ProviderAdapter):
         headers: "Mapping[str, str] | None" = None,
         query: str = "",
     ) -> RouteKind:
-        # /v1/files and /v1/batches are shared with Anthropic's beta Files
-        # API; an anthropic-version header marks that traffic, which is
-        # not ours (it passes through to the anthropic upstream).
-        if (
-            headers is not None
-            and "anthropic-version" in headers
-            and path.startswith(("/v1/files", "/v1/batches"))
+        # Keep OpenAI batches recognizable even with a stray Anthropic
+        # credential so a prefixed route cannot become pass-through.
+        # Preserve the version-only rule for clients without a credential.
+        legacy_batch = path.startswith("/v1/batches") and not anthropic_credential(headers)
+        if (legacy_batch or path.startswith("/v1/files")) and "anthropic" in provider_markers(
+            headers, query, path
         ):
             return RouteKind.NONE
         # The model listing is every provider's: a request carrying another
-        # provider's marker (anthropic-version, a Google key, the Cohere
-        # SDK's header) is that provider's, never the OpenAI upstream's.
-        if _MODELS_RE.fullmatch(path) and provider_markers(headers, query) - {"openai"}:
+        # provider's marker (anthropic-version or an Anthropic credential, a
+        # Google key, the Cohere SDK's header) is that provider's, never the
+        # OpenAI upstream's.
+        if _MODELS_RE.fullmatch(path) and provider_markers(headers, query, path) - {"openai"}:
             return RouteKind.NONE
         return self.matches(method, path)
 

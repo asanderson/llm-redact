@@ -90,12 +90,28 @@ an upstream redirect that a following client would answer by re-sending
 a redacted request's unredacted original to the `Location` — it answers
 502.
 
+The proxy recognizes Anthropic API keys and OAuth tokens by the `sk-ant-`
+prefix in `x-api-key` or `Authorization`. On `/v1/models` and `/v1/files` the
+credential selects Anthropic even without `anthropic-version`. Anthropic
+batches use `/v1/messages/batches`.
+
+With this credential, a request for another built-in provider gets a local
+404. This includes Claude Code probes such as `HEAD /api/hello` because
+`/api` also serves Ollama. A conflicting second credential or provider
+marker also stops the request. A realtime WebSocket closes with code 1008
+before the proxy connects upstream. A named `/custom/NAME/…` destination
+accepts any key, so check its configured URL before using it.
+See [threat-model.md](threat-model.md) for the limits.
+
 ### Claude Code: check that it is routed
 
 A running proxy does not make a session routed through it. `ANTHROPIC_BASE_URL`
 exported in a shell, or set by `llm-redact run -- claude`, is only the process
 environment, and Claude Code has other places that set it. Check that requests
-arrive: `llm-redact status` (or `/llm-redact:status` in the session) counts them.
+arrive: `/llm-redact:recent` in the session (or
+`http://127.0.0.1:8787/__llm-redact/recent`) lists each one. `llm-redact status`
+counts detections and local refusals, not requests, so a routed session with
+nothing to redact looks the same there as an unrouted one.
 What follows was observed in December 2026 with Claude Code 2.1.353 started from the
 Claude desktop app on Windows 11; check it again after an upgrade.
 
@@ -123,6 +139,12 @@ Claude desktop app on Windows 11; check it again after an upgrade.
   Claude Code sends even its plain-http call to a loopback base URL, with its
   credential and the unredacted body, to that proxy instead of llm-redact. Set
   `NO_PROXY`; it can go in the same settings.json `env` block.
+- **Its own first-party calls get a local 404.** A session signed in with a
+  subscription login also sends calls such as `HEAD /api/hello` and
+  `/api/oauth/…` to the base URL (seen in a recorded run of the same version).
+  The proxy answers them with a local 404 and forwards nothing, as described
+  above; `llm-redact status` counts them as `local refusals: unattributed×N`.
+  That is expected, not a sign that routing failed.
 
 ## Azure OpenAI
 

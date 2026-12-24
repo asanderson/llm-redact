@@ -171,6 +171,22 @@ async def test_unknown_path_and_reserved_path_refused() -> None:
     assert fake.paths == []  # nothing ever reached the upstream
 
 
+@pytest.mark.parametrize(
+    "headers", [{"Authorization": "Bearer sk-ant-oat01-FAKE"}, {"X-Api-Key": "sk-ant-api03-FAKE"}]
+)
+async def test_anthropic_credential_refused_before_realtime_dial(headers: dict[str, str]) -> None:
+    async with (
+        _relay_setup() as (fake, proxy_host),
+        websockets.connect(f"ws://{proxy_host}/v1/realtime", additional_headers=headers) as client,
+    ):
+        with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+            await asyncio.wait_for(client.recv(), timeout=3)
+        assert closed.value.rcvd is not None
+        assert closed.value.rcvd.code == 1008
+        assert "sk-ant-" not in closed.value.rcvd.reason
+    assert fake.paths == []
+
+
 async def test_disabled_provider_refused_fail_closed() -> None:
     async with (
         _relay_setup(enabled=False) as (fake, proxy_host),

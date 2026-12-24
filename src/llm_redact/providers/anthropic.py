@@ -46,7 +46,8 @@ _BATCH_RESULTS_RE = re.compile(r"/v1/messages/batches/[^/]+/results")
 _BATCH_ITEM_RE = re.compile(r"/v1/messages/batches/[^/]+")
 _BATCH_CANCEL_RE = re.compile(r"/v1/messages/batches/[^/]+/cancel")
 # The model listing and one model, shared with OpenAI (and the Gemini API's
-# v1 surface): Anthropic's only when the request carries its marker alone.
+# v1 surface): Anthropic's only when the request carries its marker alone
+# (anthropic-version, or an Anthropic credential: attribution.provider_markers).
 _MODELS_RE = re.compile(r"/v1/models(?:/[^/]+)?")
 # The Files API (beta), whose paths are OpenAI's too: Anthropic's only when
 # the request carries its marker alone (like the model listing). The upload
@@ -262,9 +263,10 @@ class AnthropicAdapter(ProviderAdapter):
         query: str = "",
     ) -> RouteKind:
         # GET /v1/models is shared with OpenAI: Anthropic's when the request
-        # carries anthropic-version (every Anthropic SDK request does) and no
-        # other provider's marker. Metadata only — recognized, redact-only.
-        if provider_markers(headers, query) == {"anthropic"}:
+        # carries anthropic-version (every Anthropic SDK request does) or an
+        # Anthropic credential (a client may send only that) and no other
+        # provider's marker. Metadata only — recognized, redact-only.
+        if provider_markers(headers, query, path) == {"anthropic"}:
             if method == "GET" and _MODELS_RE.fullmatch(path):
                 return RouteKind.REDACT_ONLY
             files = _files_route(method, path)

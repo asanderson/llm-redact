@@ -12,6 +12,29 @@ and tags `vX.Y.Z`.
 ## [Unreleased]
 
 ### Security
+- **A request carrying an Anthropic API key or OAuth token could be forwarded to another
+  provider's upstream.** A request no route recognizes goes to the provider it is attributed to,
+  and Anthropic's own first-party API lives under `/api/…` (`/api/oauth/…`, `/api/claude_cli/…`,
+  `/api/hello`), the path family attribution gives to Ollama: such a call, sent with Claude Code's
+  `Authorization: Bearer sk-ant-…` token and its `anthropic-beta` header, was forwarded to the
+  Ollama upstream (`http://127.0.0.1:11434` by default), token included. `GET /v1/models`,
+  `/v1/files…` and `/v1/batches…` with that credential and no `anthropic-version` header (a
+  hand-written client or a probe may send only the token) went to the OpenAI upstream,
+  `api.openai.com` by default, because OpenAI's adapter recognized them.
+  An Anthropic credential (a value starting `sk-ant-` in `x-api-key` or as the Bearer token, read
+  in every entry of a repeated or comma-folded header) is now never attributed to another provider.
+  It selects Anthropic on `/v1/models` and `/v1/files`, preserving upload scanning
+  and download restoration. The proxy refuses conflicting credentials, including
+  a second gateway token, or a request to a different built-in provider. This
+  covers pass-through, matched routes such as `POST /api/chat`, and realtime
+  upgrades. HTTP returns a recorded 404 and WebSockets close with code 1008.
+  Claude Code's authenticated `HEAD /api/hello` probe now gets that 404 even
+  when Ollama is disabled. Use `/v1/messages/batches` for Anthropic batches.
+  Explicit `/custom/NAME/…` destinations still accept any key. Requests without
+  an Anthropic credential retain their previous routing.
+  Affected releases start at 1.0.0 with other providers enabled (the default).
+  For clients that send an Anthropic key or OAuth token, releases
+  before 1.9.0 `GET /v1/models…` also went to the OpenAI upstream with `anthropic-version` set.
 - **On Windows, `llm-redact run -- <tool>` still looked for the tool in folders that move with the
   working directory.** 1.13.1 stopped searching the current directory and skips relative PATH
   entries, but an entry naming the current drive's root (`\tools`) or a drive's current folder

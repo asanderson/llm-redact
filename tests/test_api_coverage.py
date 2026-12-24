@@ -311,6 +311,17 @@ ROUTED: list[tuple[str, dict[str, str], str, str, str]] = [
     for provider, _, headers, rows in SECTIONS
     for method, path, classification in rows
 ]
+# An Anthropic request with its key or OAuth token and no anthropic-version
+# (a gateway's model discovery, a hand-written client) takes the same rows:
+# the credential is Anthropic's marker on the /v1 paths shared with OpenAI.
+ROUTED += [
+    ("anthropic", headers, method, path, classification)
+    for headers in (
+        {"x-api-key": "sk-ant-api03-test"},
+        {"authorization": "Bearer sk-ant-oat01-test"},
+    )
+    for method, path, classification in ANTHROPIC_ROWS
+]
 
 _EXPECTED_KIND = {
     CHAT: RouteKind.CHAT,

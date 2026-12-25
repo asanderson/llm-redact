@@ -97,6 +97,14 @@ and tags `vX.Y.Z`.
   a Windows service the worker asks (WMI, the Task Scheduler) starts programs outside the job, and
   the worker, running as the proxy's account, may open the proxy's process and read its memory
   (docs/extraction.md). Affected: `[extraction]` (off by default) on Windows, since 1.10.0.
+- **`transformers` 5.27.1 in `uv.lock`** (was 5.22.2), for GHSA-p9cj-vqc4-6qf6 (the
+  `transformers serve` model-pin bypass, fixed in 5.25.0; llm-redact never runs that server). The
+  locked NER environment (what the next `-ner` image and CI's NER jobs install) has the fixed
+  release. That needed gliner 0.2.31 (its transformers cap moved from `<5.23` to `<5.28`) and
+  brings `kernels` (a compiled extension) and `tomlkit` with it. Both libraries also change how
+  text is split or normalized (gliner keeps combining marks inside a word; transformers applies a
+  DeBERTa checkpoint's SentencePiece normalization), so NER detections can differ at the edges of
+  non-ASCII text. A `pip install` already resolves the newest `transformers` within gliner's cap.
 
 ### Added
 - **On Windows, `llm-redact override CODE --once|--always` approves at the console again**: it
